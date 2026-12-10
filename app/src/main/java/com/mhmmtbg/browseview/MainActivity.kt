@@ -376,6 +376,7 @@ class MainActivity : ComponentActivity(), TabHost {
         chipMoveMode = !chipMoveMode
         chipKeyDownSeen = false
         if (!chipMoveMode) saveChipPosition()
+        else toast(if (isTv) "Yön tuşlarıyla taşıyın, OK ile bitirin" else "Sürükleyin, bitince simgeye dokunun")
     }
 
     // ================= TabHost =================

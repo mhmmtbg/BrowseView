@@ -217,28 +217,24 @@ private fun VideoChipInner(act: MainActivity) {
         }
         if (!moving) {
             Spacer(Modifier.width(4.dp))
-            FocusBox(
-                onClick = { act.playBest() },
-                shape = RoundedCornerShape(22.dp),
-                bg = C.accent,
-                focusedBg = Color(0xFF6BA1FF),
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Ico.Play, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    val n = tab.media.size
-                    Text(
-                        if (n > 1) "Dahili Oynatıcıda İzle ($n)" else "Dahili Oynatıcıda İzle",
-                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
-                    )
+            val n = tab.media.size
+            Box {
+                FocusBox(
+                    onClick = { act.playBest() },
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    bg = C.accent,
+                    focusedBg = Color(0xFF6BA1FF),
+                ) {
+                    Icon(Ico.Play, "Dahili oynatıcıda izle", tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                if (n > 1) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(8.dp)).background(Color.White)
+                            .padding(horizontal = 5.dp),
+                    ) { Text(n.toString(), color = C.accentDim, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                 }
             }
-        } else {
-            Text(
-                if (act.isTv) "Yön tuşlarıyla taşıyın · OK ile bitirin" else "Sürükleyin · bitince simgeye dokunun",
-                color = C.text, fontSize = 14.sp, maxLines = 1, softWrap = false,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
         }
     }
 }

@@ -235,45 +235,18 @@ private fun PlayerInner(act: PlayerActivity) {
         }
 
         if (osd && err == null) {
-            // Üst bar (dar ekranda seçenekler başlığın altına iner)
-            BoxWithConstraints(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                val compact = maxWidth < 700.dp
-                Column(
-                    Modifier.fillMaxWidth().background(Color(0xB3000000)).padding(horizontal = if (compact) 12.dp else 20.dp, vertical = 10.dp),
-                ) {
-                    val buttons: @Composable () -> Unit = {
-                        Panel.entries.forEach { pn ->
-                            val label = when (pn) {
-                                Panel.SPEED -> if (speed == 1f) "Hız" else "Hız ${fmtSpeed(speed)}"
-                                Panel.ASPECT -> "Görüntü"
-                                else -> pn.title
-                            }
-                            FocusBox(onClick = { panel = pn; touch() }, bg = Color(0x33FFFFFF), focusedBg = Color(0x55FFFFFF)) {
-                                Row(
-                                    Modifier.padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(pn.icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(label, color = Color.White, fontSize = 14.sp, maxLines = 1, softWrap = false)
-                                }
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconBtn(Ico.Back, "Kapat", { act.finish() }, tint = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            act.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                        )
-                        if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { buttons() }
-                    }
-                    if (compact) {
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { buttons() }
-                    }
-                }
+            // Üst bar: yalnızca kapat + başlık
+            Row(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xB3000000))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBtn(Ico.Back, "Kapat", { act.finish() }, tint = Color.White)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    act.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
             }
             // Alt bar
             Column(
@@ -299,23 +272,48 @@ private fun PlayerInner(act: PlayerActivity) {
                     Spacer(Modifier.width(12.dp))
                     Text(if (duration > 0) fmt(duration) else "Canlı", color = Color.White, fontSize = 13.sp)
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(8.dp))
+                // Oynatma kontrolleri + seçenek simgeleri (yazısız). Dar ekranda simgeler ayrı satıra iner.
+                val options: @Composable () -> Unit = {
+                    Panel.entries.forEach { pn ->
+                        IconBtn(
+                            pn.icon, pn.title, { panel = pn; touch() },
+                            tint = Color.White, size = 46.dp,
+                            badge = if (pn == Panel.SPEED && speed != 1f) fmtSpeed(speed) else null,
+                        )
+                    }
+                }
+                val controls: @Composable () -> Unit = {
                     Box(contentAlignment = Alignment.Center) {
                         IconBtn(Ico.Rewind, "10 sn geri", { seekBy(-10_000) }, tint = Color.White, size = 52.dp)
                         Text("10", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
-                    Spacer(Modifier.width(18.dp))
+                    Spacer(Modifier.width(14.dp))
                     IconBtn(
                         if (act.isPlaying) Ico.Pause else Ico.Play,
                         if (act.isPlaying) "Duraklat" else "Oynat",
                         { togglePlay() },
-                        tint = Color.White, size = 64.dp, requester = playFocus, bg = Color(0x33FFFFFF),
+                        tint = Color.White, size = 60.dp, requester = playFocus, bg = Color(0x33FFFFFF),
                     )
-                    Spacer(Modifier.width(18.dp))
+                    Spacer(Modifier.width(14.dp))
                     Box(contentAlignment = Alignment.Center) {
                         IconBtn(Ico.FastFwd, "10 sn ileri", { seekBy(10_000) }, tint = Color.White, size = 52.dp)
                         Text("10", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 600.dp) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(verticalAlignment = Alignment.CenterVertically) { controls() }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { options() }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.weight(1f))
+                            controls()
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { options() }
+                        }
                     }
                 }
             }
