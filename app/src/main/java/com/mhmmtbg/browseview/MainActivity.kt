@@ -74,6 +74,9 @@ class MainActivity : ComponentActivity(), TabHost {
     var editingDial by mutableStateOf<SpeedDial?>(null)
     var cursorOn by mutableStateOf(false)
         private set
+    var chipMoveMode by mutableStateOf(false)
+        private set
+    private var chipKeyDownSeen = false
 
     lateinit var tabs: TabManager
         private set
@@ -161,8 +164,11 @@ class MainActivity : ComponentActivity(), TabHost {
             setContent { VideoChip(this@MainActivity) }
         }
         root.addView(chipView, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
-            bottomMargin = dp(24); marginEnd = dp(24)
+            // Varsayılan konum sitelerin alt menü çubuklarının üstünde
+            bottomMargin = if (isTv) dp(32) else dp(96); marginEnd = dp(16)
         })
+        // Boyut değişince (ör. sayı rozeti) kayıtlı konumu ekrana sığdırarak yeniden uygula
+        chipView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyChipPosition() }
 
         barView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -333,6 +339,45 @@ class MainActivity : ComponentActivity(), TabHost {
         play(candidate)
     }
 
+    // ================= Video düğmesi konumu =================
+
+    private fun clampChip(tx: Float, ty: Float): Pair<Float, Float> {
+        val v = chipView
+        if (v.width == 0 || root.width == 0) return tx to ty
+        val minX = (root.paddingLeft - v.left).toFloat()
+        val maxX = (root.width - root.paddingRight - v.right).toFloat()
+        val minY = (root.paddingTop - v.top).toFloat()
+        val maxY = (root.height - root.paddingBottom - v.bottom).toFloat()
+        return tx.coerceIn(minOf(minX, maxX), maxOf(minX, maxX)) to ty.coerceIn(minOf(minY, maxY), maxOf(minY, maxY))
+    }
+
+    fun moveChipBy(dx: Float, dy: Float) {
+        val (x, y) = clampChip(chipView.translationX + dx, chipView.translationY + dy)
+        chipView.translationX = x
+        chipView.translationY = y
+    }
+
+    private fun applyChipPosition() {
+        val d = resources.displayMetrics.density
+        val s = Prefs.current
+        val (x, y) = clampChip(s.chipX * d, s.chipY * d)
+        chipView.translationX = x
+        chipView.translationY = y
+    }
+
+    fun saveChipPosition() {
+        val d = resources.displayMetrics.density
+        val x = chipView.translationX / d
+        val y = chipView.translationY / d
+        Prefs.update { it.copy(chipX = x, chipY = y) }
+    }
+
+    fun toggleChipMove() {
+        chipMoveMode = !chipMoveMode
+        chipKeyDownSeen = false
+        if (!chipMoveMode) saveChipPosition()
+    }
+
     // ================= TabHost =================
 
     override fun openInNewTab(url: String, from: BrowserTab) {
@@ -437,6 +482,26 @@ class MainActivity : ComponentActivity(), TabHost {
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val code = e.keyCode
         val down = e.action == KeyEvent.ACTION_DOWN
+
+        // Video düğmesini taşıma modu: yön tuşları düğmeyi taşır
+        if (chipMoveMode) {
+            val step = dp(if (e.repeatCount > 6) 40 else if (e.repeatCount > 2) 24 else 12).toFloat()
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) moveChipBy(-step, 0f); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) moveChipBy(step, 0f); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { if (down) moveChipBy(0f, -step); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) moveChipBy(0f, step); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    // Moda girerken basılan OK'un bırakılması modu hemen kapatmasın
+                    if (down) chipKeyDownSeen = true else if (chipKeyDownSeen) {
+                        chipKeyDownSeen = false
+                        toggleChipMove()
+                    }
+                    return true
+                }
+            }
+        }
 
         when (code) {
             KeyEvent.KEYCODE_BACK -> {

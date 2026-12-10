@@ -3,6 +3,8 @@ package com.mhmmtbg.browseview.ui
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -184,19 +186,58 @@ fun VideoChip(act: MainActivity) {
 private fun VideoChipInner(act: MainActivity) {
     val tab = act.currentTab ?: return
     if (tab.media.isEmpty() || act.overlayNeeded) return
-    FocusBox(
-        onClick = { act.playBest() },
-        shape = RoundedCornerShape(24.dp),
-        bg = C.accent,
-        focusedBg = Color(0xFF6BA1FF),
+    val moving = act.chipMoveMode
+    Row(
+        // Telefonda: düğmeyi tutup sürükle (dokunma eşiği aşılınca tıklama iptal olur)
+        Modifier
+            .clip(RoundedCornerShape(26.dp))
+            .background(if (moving) C.surface2 else C.accentDim)
+            .border(2.dp, if (moving) C.accent else Color.Transparent, RoundedCornerShape(26.dp))
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = { act.saveChipPosition() },
+                    onDragCancel = { act.saveChipPosition() },
+                ) { change, drag ->
+                    change.consume()
+                    act.moveChipBy(drag.x, drag.y)
+                }
+            }
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Ico.Play, null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            val n = tab.media.size
+        // TV: taşıma simgesine tıkla, yön tuşlarıyla taşı, OK/Geri ile bitir
+        FocusBox(
+            onClick = { act.toggleChipMove() },
+            modifier = Modifier.size(44.dp),
+            shape = RoundedCornerShape(22.dp),
+            bg = if (moving) C.accent else Color.Transparent,
+            focusedBg = C.accent,
+        ) {
+            Icon(Ico.Move, "Taşı", tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        if (!moving) {
+            Spacer(Modifier.width(4.dp))
+            FocusBox(
+                onClick = { act.playBest() },
+                shape = RoundedCornerShape(22.dp),
+                bg = C.accent,
+                focusedBg = Color(0xFF6BA1FF),
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Ico.Play, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    val n = tab.media.size
+                    Text(
+                        if (n > 1) "Dahili Oynatıcıda İzle ($n)" else "Dahili Oynatıcıda İzle",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                    )
+                }
+            }
+        } else {
             Text(
-                if (n > 1) "Dahili Oynatıcıda İzle ($n)" else "Dahili Oynatıcıda İzle",
-                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                if (act.isTv) "Yön tuşlarıyla taşıyın · OK ile bitirin" else "Sürükleyin · bitince simgeye dokunun",
+                color = C.text, fontSize = 14.sp, maxLines = 1, softWrap = false,
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
     }

@@ -71,12 +71,12 @@ import com.mhmmtbg.browseview.ui.formatDuration
 import kotlinx.coroutines.delay
 import com.mhmmtbg.browseview.ui.C as UiC
 
-private enum class Panel(val title: String) {
-    QUALITY("Kalite"),
-    AUDIO("Ses izi"),
-    SUBTITLE("Altyazı"),
-    SPEED("Oynatma hızı"),
-    ASPECT("Görüntü oranı"),
+private enum class Panel(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    QUALITY("Kalite", Ico.Quality),
+    AUDIO("Ses izi", Ico.Speaker),
+    SUBTITLE("Altyazı", Ico.Captions),
+    SPEED("Oynatma hızı", Ico.Speed),
+    ASPECT("Görüntü oranı", Ico.Aspect),
 }
 
 private data class Opt(val label: String, val selected: Boolean, val action: () -> Unit)
@@ -249,10 +249,14 @@ private fun PlayerInner(act: PlayerActivity) {
                                 else -> pn.title
                             }
                             FocusBox(onClick = { panel = pn; touch() }, bg = Color(0x33FFFFFF), focusedBg = Color(0x55FFFFFF)) {
-                                Text(
-                                    label, color = Color.White, fontSize = 14.sp, maxLines = 1, softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
+                                Row(
+                                    Modifier.padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(pn.icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(label, color = Color.White, fontSize = 14.sp, maxLines = 1, softWrap = false)
+                                }
                             }
                         }
                     }
@@ -331,19 +335,23 @@ private fun PlayerInner(act: PlayerActivity) {
                     Panel.ASPECT -> ASPECTS.map { (label, mode) -> Opt(label, mode == resize) { resize = mode } }
                 }
             }
-            SidePanel(pn.title, opts, onClose = { panel = null; touch() })
+            SidePanel(pn.title, pn.icon, opts, onClose = { panel = null; touch() })
         }
     }
 }
 
 @Composable
-private fun SidePanel(title: String, opts: List<Opt>, onClose: () -> Unit) {
+private fun SidePanel(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, opts: List<Opt>, onClose: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(if (maxWidth < 500.dp) maxWidth * 0.8f else 340.dp)
                 .background(Color(0xF21B1D22)).padding(16.dp),
         ) {
-            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
             Spacer(Modifier.height(12.dp))
             if (opts.isEmpty()) Text("Seçenek yok", color = UiC.sub, fontSize = 14.sp)
             val focusIndex = opts.indexOfFirst { it.selected }.coerceAtLeast(0)

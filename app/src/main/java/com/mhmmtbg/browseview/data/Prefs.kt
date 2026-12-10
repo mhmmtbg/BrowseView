@@ -42,6 +42,8 @@ data class PrefsState(
     val cursorMode: CursorMode = CursorMode.AUTO,
     val cursorSpeed: Int = 2,
     val maxLiveTabs: Int = 3,
+    val chipX: Float = 0f,
+    val chipY: Float = 0f,
 )
 
 /** Kullanıcı tercihleri: SharedPreferences üzerinde, değişiklikler StateFlow ile yayılır. */
@@ -77,6 +79,8 @@ object Prefs {
             cursorMode = enumOr(sp.getString("cursor", null), d.cursorMode),
             cursorSpeed = sp.getInt("cursorSpeed", d.cursorSpeed),
             maxLiveTabs = sp.getInt("maxTabs", d.maxLiveTabs),
+            chipX = sp.getFloat("chipX", 0f),
+            chipY = sp.getFloat("chipY", 0f),
         )
     }
 
@@ -93,6 +97,8 @@ object Prefs {
             .putString("cursor", s.cursorMode.name)
             .putInt("cursorSpeed", s.cursorSpeed)
             .putInt("maxTabs", s.maxLiveTabs)
+            .putFloat("chipX", s.chipX)
+            .putFloat("chipY", s.chipY)
             .apply()
     }
 
