@@ -1,0 +1,448 @@
+package com.mhmmtbg.browseview.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mhmmtbg.browseview.BuildConfig
+import com.mhmmtbg.browseview.MainActivity
+import com.mhmmtbg.browseview.Overlay
+import com.mhmmtbg.browseview.adblock.AdBlocker
+import com.mhmmtbg.browseview.adblock.FilterEngine
+import com.mhmmtbg.browseview.browser.UrlUtil
+import com.mhmmtbg.browseview.data.BrowserDb
+import com.mhmmtbg.browseview.data.CursorMode
+import com.mhmmtbg.browseview.data.HistoryEntry
+import com.mhmmtbg.browseview.data.Prefs
+import com.mhmmtbg.browseview.data.SearchEngine
+import com.mhmmtbg.browseview.data.UaMode
+import com.mhmmtbg.browseview.data.VideoMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+private fun Panel(title: String, act: MainActivity, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(C.bg).blockTouches().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconBtn(Ico.Back, "Kapat", { act.overlay = Overlay.NONE })
+            Spacer(Modifier.width(8.dp))
+            Text(title, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            actions()
+        }
+        Spacer(Modifier.height(12.dp))
+        content()
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = C.text,
+    unfocusedTextColor = C.text,
+    focusedBorderColor = C.accent,
+    unfocusedBorderColor = C.line,
+    cursorColor = C.accent,
+    focusedContainerColor = C.surface,
+    unfocusedContainerColor = C.surface,
+)
+
+// ======================= Adres girişi =======================
+
+@Composable
+fun AddressEntry(act: MainActivity) {
+    val initial = act.addressText
+    var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    val fr = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        delay(120)
+        runCatching { fr.requestFocus() }
+        keyboard?.show()
+    }
+    val query = field.text
+    val suggestions by produceState(emptyList<HistoryEntry>(), query) {
+        value = if (query.isBlank() || query == initial) emptyList() else withContext(Dispatchers.IO) {
+            runCatching { BrowserDb.suggest(query) }.getOrDefault(emptyList())
+        }
+    }
+    val go = { act.navigate(field.text) }
+    val tab = act.currentTab
+
+    Panel("Ara veya adres girin", act) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = field,
+                onValueChange = { field = it },
+                singleLine = true,
+                placeholder = { Text("Adres veya arama", color = C.sub) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onGo = { go() }, onDone = { go() }, onSearch = { go() }),
+                colors = fieldColors(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).focusRequester(fr),
+            )
+            Spacer(Modifier.width(8.dp))
+            IconBtn(Ico.Mic, "Sesli arama", { act.startVoice() }, size = 52.dp, bg = C.surface)
+            Spacer(Modifier.width(8.dp))
+            TextBtn("Git", { go() }, primary = true)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (tab != null && !tab.showingHome && tab.url.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextBtn("Yenile", { tab.webView?.reload(); act.overlay = Overlay.NONE }, icon = Ico.Refresh)
+                TextBtn("Geri", { act.goBack(); act.overlay = Overlay.NONE }, icon = Ico.Back)
+                TextBtn("İleri", { act.goForward(); act.overlay = Overlay.NONE }, icon = Ico.Forward)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(suggestions, key = { it.url }) { s ->
+                FocusBox(
+                    onClick = { act.navigate(s.url) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SiteIcon(s.url, 28.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(s.title.ifBlank { s.url }, color = C.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(UrlUtil.display(s.url), color = C.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ======================= Sekmeler =======================
+
+@Composable
+fun TabSwitcher(act: MainActivity) {
+    val list = act.tabs.tabs
+    val currentFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { currentFocus.requestFocus() }
+    }
+    Panel("Sekmeler (${list.size})", act, actions = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextBtn("Yeni", { act.newTab(false) }, icon = Ico.Plus)
+            TextBtn("Gizli", { act.newTab(true) }, icon = Ico.Mask)
+            TextBtn("Tümünü Kapat", { act.tabs.closeAll(); act.overlay = Overlay.NONE }, icon = Ico.Trash, danger = true)
+        }
+    }) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(210.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            items(list, key = { it.id }) { t ->
+                val isCurrent = t === act.currentTab
+                Column {
+                    FocusBox(
+                        onClick = { act.selectTab(t) },
+                        modifier = Modifier.fillMaxWidth().height(130.dp),
+                        bg = C.surface,
+                        requester = if (isCurrent) currentFocus else null,
+                    ) {
+                        val thumb = t.thumbnail
+                        if (thumb != null && !t.showingHome) {
+                            Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (t.showingHome) {
+                                    Icon(Ico.Home, null, tint = C.sub, modifier = Modifier.size(32.dp))
+                                } else {
+                                    SiteIcon(t.url, 40.dp)
+                                }
+                            }
+                        }
+                        if (isCurrent) {
+                            Box(
+                                Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                                    .background(C.accent).padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) { Text("Açık", color = Color.White, fontSize = 11.sp) }
+                        }
+                        if (t.incognito) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                                    .background(C.incognito).padding(4.dp),
+                            ) { Icon(Ico.Mask, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (t.showingHome && t.url.isEmpty()) "Yeni sekme" else t.title.ifBlank { UrlUtil.display(t.url) },
+                            color = C.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(start = 4.dp),
+                        )
+                        IconBtn(Ico.Close, "Sekmeyi kapat", { act.tabs.close(t) }, size = 38.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ======================= Videolar =======================
+
+@Composable
+fun VideosPanel(act: MainActivity) {
+    val tab = act.currentTab ?: return
+    Panel("Sayfada bulunan videolar", act) {
+        if (tab.media.isEmpty()) {
+            Text("Bu sayfada henüz video yakalanmadı. Videoyu sayfada başlatmayı deneyin.", color = C.sub, fontSize = 14.sp)
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(tab.media.toList(), key = { it.url }) { m ->
+                val first = m === tab.media.firstOrNull()
+                FocusBox(
+                    onClick = { act.play(m) },
+                    modifier = Modifier.fillMaxWidth().height(64.dp),
+                    autoFocus = first,
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(6.dp)).background(C.accentDim).padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) { Text(m.kind.label, color = C.text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(m.label, color = C.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                (FilterEngine.hostOf(m.url) ?: "") + if (m.durationSec > 0) " · " + formatDuration(m.durationSec) else "",
+                                color = C.sub, fontSize = 12.sp, maxLines = 1,
+                            )
+                        }
+                        Icon(Ico.Play, null, tint = C.accent, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun formatDuration(sec: Double): String {
+    val s = sec.toLong()
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val ss = s % 60
+    return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, ss) else String.format(Locale.ROOT, "%d:%02d", m, ss)
+}
+
+// ======================= Hızlı erişim düzenleyici =======================
+
+@Composable
+fun DialEditor(act: MainActivity) {
+    val d = act.editingDial
+    val tab = act.currentTab
+    val startUrl = d?.url ?: tab?.takeIf { !it.showingHome || it.url.isNotEmpty() }?.url ?: ""
+    val startTitle = d?.title ?: tab?.takeIf { it.url.isNotEmpty() }?.title ?: ""
+    var title by remember { mutableStateOf(startTitle) }
+    var url by remember { mutableStateOf(startUrl) }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(100)
+        runCatching { fr.requestFocus() }
+    }
+    Panel(if (d == null) "Hızlı erişime ekle" else "Kısayolu düzenle", act) {
+        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = title, onValueChange = { title = it }, singleLine = true,
+                label = { Text("Başlık") }, colors = fieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().focusRequester(fr),
+            )
+            OutlinedTextField(
+                value = url, onValueChange = { url = it }, singleLine = true,
+                label = { Text("Adres") }, colors = fieldColors(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextBtn("Kaydet", {
+                    val u = UrlUtil.toUrl(url, Prefs.current.searchEngine.template)
+                    if (u.isNotEmpty()) {
+                        val t = title.ifBlank { FilterEngine.hostOf(u)?.removePrefix("www.") ?: u }
+                        BrowserDb.saveSpeedDial(d?.id, u, t)
+                    }
+                    act.overlay = Overlay.NONE
+                }, primary = true)
+                if (d != null) {
+                    TextBtn("Sola", { BrowserDb.moveSpeedDial(d.id, -1) }, icon = Ico.Left)
+                    TextBtn("Sağa", { BrowserDb.moveSpeedDial(d.id, 1) }, icon = Ico.Right)
+                    TextBtn("Sil", { BrowserDb.deleteSpeedDial(d.id); act.overlay = Overlay.NONE }, icon = Ico.Trash, danger = true)
+                }
+                TextBtn("İptal", { act.overlay = Overlay.NONE })
+            }
+        }
+    }
+}
+
+// ======================= Ayarlar =======================
+
+@Composable
+private fun SettingRow(title: String, value: String? = null, sub: String? = null, autoFocus: Boolean = false, onClick: () -> Unit) {
+    FocusBox(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        autoFocus = autoFocus,
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = C.text, fontSize = 15.sp)
+                if (sub != null) Text(sub, color = C.sub, fontSize = 12.sp)
+            }
+            if (value != null) Text(value, color = C.accent, fontSize = 14.sp)
+        }
+    }
+}
+
+private fun onOff(b: Boolean) = if (b) "Açık" else "Kapalı"
+
+private inline fun <reified T : Enum<T>> T.nextValue(): T {
+    val all = enumValues<T>()
+    return all[(ordinal + 1) % all.size]
+}
+
+@Composable
+fun SettingsScreen(act: MainActivity) {
+    val s by Prefs.state.collectAsState()
+    val rules by AdBlocker.ruleCount.collectAsState()
+    val status by AdBlocker.status.collectAsState()
+    val tab = act.currentTab
+    val pageHost = tab?.takeIf { !it.showingHome }?.url?.let { FilterEngine.hostOf(it) }
+    val df = remember { SimpleDateFormat("d MMM yyyy HH:mm", Locale("tr")) }
+
+    Panel("Ayarlar", act) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).widthIn(max = 900.dp)) {
+            SectionTitle("Genel")
+            SettingRow("Varsayılan arama motoru", s.searchEngine.label, autoFocus = true) {
+                Prefs.update { it.copy(searchEngine = it.searchEngine.nextValue<SearchEngine>()) }
+            }
+            SettingRow("Tarayıcı kimliği (User-Agent)", s.uaMode.label, sub = "Otomatik: TV'de masaüstü, telefonda mobil") {
+                Prefs.update { it.copy(uaMode = it.uaMode.nextValue<UaMode>()) }
+                act.tabs.tabs.forEach { t -> t.applySettings() }
+                tab?.webView?.reload()
+            }
+
+            SectionTitle("Reklam Engelleyici")
+            SettingRow("Reklam engelleyici", onOff(s.adBlock), sub = "$rules kural yüklü") {
+                Prefs.update { it.copy(adBlock = !it.adBlock) }
+            }
+            SettingRow("Açılır pencereleri engelle", onOff(s.blockPopups), sub = "Tıklama olmadan açılan pencereler") {
+                Prefs.update { it.copy(blockPopups = !it.blockPopups) }
+            }
+            AdBlocker.LISTS.forEach { l ->
+                val on = l.id in s.enabledLists
+                SettingRow(l.name, if (on) "Etkin" else "Devre dışı") {
+                    Prefs.update { st -> st.copy(enabledLists = if (on) st.enabledLists - l.id else st.enabledLists + l.id) }
+                    AdBlocker.updateListsAsync()
+                }
+            }
+            SettingRow(
+                "Filtre listelerini şimdi güncelle",
+                sub = status.ifEmpty {
+                    if (s.lastFilterUpdate > 0) "Son güncelleme: " + df.format(Date(s.lastFilterUpdate)) else "Henüz indirilmedi (haftada bir otomatik)"
+                },
+            ) { AdBlocker.updateListsAsync() }
+            if (pageHost != null) {
+                val wl = AdBlocker.isWhitelisted(pageHost)
+                SettingRow(if (wl) "$pageHost istisnalardan çıkar" else "$pageHost için engellemeyi kapat (istisna)") {
+                    AdBlocker.toggleWhitelist(pageHost)
+                    tab?.webView?.reload()
+                }
+            }
+            if (s.whitelist.isNotEmpty()) {
+                Text("İstisna siteler (seçerek kaldırın)", color = C.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                s.whitelist.sorted().forEach { h ->
+                    SettingRow(h, "Kaldır") { AdBlocker.removeWhitelist(h) }
+                }
+            }
+
+            SectionTitle("Video Yakalama")
+            SettingRow("Video bulunduğunda", s.videoMode.label) {
+                Prefs.update { it.copy(videoMode = it.videoMode.nextValue<VideoMode>()) }
+            }
+
+            SectionTitle("Kumanda ve İmleç")
+            SettingRow("Sanal imleç", s.cursorMode.label) {
+                act.setCursorMode(s.cursorMode.nextValue<CursorMode>())
+            }
+            SettingRow("İmleç hızı", listOf("Yavaş", "Orta", "Hızlı")[(s.cursorSpeed - 1).coerceIn(0, 2)]) {
+                Prefs.update { it.copy(cursorSpeed = if (it.cursorSpeed >= 3) 1 else it.cursorSpeed + 1) }
+            }
+            SettingRow("Bellekte tutulan sekme sayısı", s.maxLiveTabs.toString(), sub = "Düşük RAM'li TV'lerde 2-3 önerilir; fazlası uyutulur") {
+                Prefs.update { it.copy(maxLiveTabs = if (it.maxLiveTabs >= 6) 1 else it.maxLiveTabs + 1) }
+                act.tabs.enforceMemory()
+            }
+
+            SectionTitle("Gizlilik")
+            SettingRow("Önbelleği temizle") { act.clearCache() }
+            SettingRow("Çerezleri ve site verilerini temizle") { act.clearCookies() }
+            SettingRow("Geçmişi temizle") { act.clearHistory() }
+
+            SectionTitle("Hakkında")
+            Text(
+                "BrowseView ${BuildConfig.VERSION_NAME} · " + (if (act.isTv) "TV modu" else "Dokunmatik mod"),
+                color = C.sub, fontSize = 13.sp, modifier = Modifier.padding(bottom = 40.dp),
+            )
+        }
+    }
+}

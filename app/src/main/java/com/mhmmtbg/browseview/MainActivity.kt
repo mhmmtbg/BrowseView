@@ -1,0 +1,566 @@
+package com.mhmmtbg.browseview
+
+import android.app.DownloadManager
+import android.app.UiModeManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.speech.RecognizerIntent
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.lifecycleScope
+import com.mhmmtbg.browseview.browser.BrowserTab
+import com.mhmmtbg.browseview.browser.CursorController
+import com.mhmmtbg.browseview.browser.CursorView
+import com.mhmmtbg.browseview.browser.TabHost
+import com.mhmmtbg.browseview.browser.TabManager
+import com.mhmmtbg.browseview.browser.UrlUtil
+import com.mhmmtbg.browseview.data.BrowserDb
+import com.mhmmtbg.browseview.data.CursorMode
+import com.mhmmtbg.browseview.data.Prefs
+import com.mhmmtbg.browseview.data.SpeedDial
+import com.mhmmtbg.browseview.data.VideoMode
+import com.mhmmtbg.browseview.player.PlayerActivity
+import com.mhmmtbg.browseview.ui.BarContent
+import com.mhmmtbg.browseview.ui.OverlayContent
+import com.mhmmtbg.browseview.ui.VideoChip
+import com.mhmmtbg.browseview.video.MediaCandidate
+import com.mhmmtbg.browseview.video.PageScripts
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+enum class Overlay { NONE, ADDRESS, TABS, SETTINGS, VIDEOS, EXIT, DIAL_EDIT }
+
+class MainActivity : ComponentActivity(), TabHost {
+
+    override val context: Context get() = this
+    private var tvMode = false
+    override val isTv: Boolean get() = tvMode
+
+    // ---- Arayüz durumu (Compose tarafından izlenir) ----
+    var overlay by mutableStateOf(Overlay.NONE)
+    var barVisible by mutableStateOf(false)
+    var barFocusTick by mutableIntStateOf(0)
+    var addressText by mutableStateOf("")
+    var editingDial by mutableStateOf<SpeedDial?>(null)
+    var cursorOn by mutableStateOf(false)
+        private set
+
+    lateinit var tabs: TabManager
+        private set
+
+    private lateinit var root: FrameLayout
+    private lateinit var webContainer: FrameLayout
+    private lateinit var customContainer: FrameLayout
+    private lateinit var cursorView: CursorView
+    private lateinit var cursor: CursorController
+    private lateinit var barView: ComposeView
+    private lateinit var overlayView: ComposeView
+    private lateinit var chipView: ComposeView
+
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    private var backDownAt = 0L
+    private var backLongHandled = false
+
+    private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val text = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!text.isNullOrBlank()) navigate(text)
+    }
+
+    val currentTab: BrowserTab? get() = if (::tabs.isInitialized) tabs.current else null
+
+    val overlayNeeded: Boolean
+        get() = overlay != Overlay.NONE || (currentTab?.showingHome ?: true)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        tvMode = detectTv()
+        buildViews()
+        tabs = TabManager(this, webContainer)
+
+        val startUrl = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+        tabs.newTab(startUrl, false)
+
+        cursorOn = when (Prefs.current.cursorMode) {
+            CursorMode.ALWAYS -> true
+            CursorMode.OFF -> false
+            CursorMode.AUTO -> isTv
+        }
+
+        lifecycleScope.launch {
+            snapshotFlow { overlayNeeded to cursorOn }
+                .distinctUntilChanged()
+                .collect { (ov, cur) ->
+                    overlayView.visibility = if (ov) View.VISIBLE else View.GONE
+                    cursor.enabled = cur && !ov
+                    if (cur && !ov) cursor.centerIfNeeded()
+                    if (!ov) currentTab?.webView?.requestFocus()
+                }
+        }
+        lifecycleScope.launch {
+            snapshotFlow { barVisible || !isTv }.distinctUntilChanged().collect { v ->
+                barView.visibility = if (v) View.VISIBLE else View.GONE
+            }
+        }
+        lifecycleScope.launch {
+            Prefs.state.collect { s ->
+                cursor.speedLevel = s.cursorSpeed
+                tabs.tabs.forEach { it.applySettings() }
+            }
+        }
+    }
+
+    private fun detectTv(): Boolean {
+        val um = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        return um.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun buildViews() {
+        root = FrameLayout(this)
+        root.setBackgroundColor(0xFF111214.toInt())
+
+        webContainer = FrameLayout(this)
+        root.addView(webContainer, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = if (isTv) 0 else dp(56) })
+
+        chipView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { VideoChip(this@MainActivity) }
+        }
+        root.addView(chipView, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
+            bottomMargin = dp(24); marginEnd = dp(24)
+        })
+
+        barView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { BarContent(this@MainActivity) }
+        }
+        root.addView(barView, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+
+        overlayView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { OverlayContent(this@MainActivity) }
+        }
+        root.addView(overlayView, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        customContainer = FrameLayout(this).apply {
+            setBackgroundColor(0xFF000000.toInt())
+            visibility = View.GONE
+        }
+        root.addView(customContainer, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        cursorView = CursorView(this)
+        root.addView(cursorView, FrameLayout.LayoutParams(MATCH, MATCH))
+        cursor = CursorController(
+            root = root,
+            view = cursorView,
+            webView = { if (overlayNeeded) null else currentTab?.webView },
+            onTopEdge = { if (!barVisible || !isTv) showBar(focus = true) },
+        )
+        cursor.enabled = false
+
+        setContentView(root)
+    }
+
+    // ================= Gezinme =================
+
+    fun navigate(input: String) {
+        val url = UrlUtil.toUrl(input, Prefs.current.searchEngine.template)
+        if (url.isEmpty()) return
+        val t = currentTab ?: tabs.newTab(null, false)
+        t.load(url)
+        tabs.attachCurrent()
+        overlay = Overlay.NONE
+        if (isTv) barVisible = false
+    }
+
+    fun openAddress(prefill: String? = null) {
+        addressText = prefill ?: currentTab?.takeIf { !it.showingHome }?.url ?: ""
+        overlay = Overlay.ADDRESS
+    }
+
+    fun goHome() {
+        currentTab?.let {
+            it.webView?.evaluateJavascript(PageScripts.PAUSE_ALL, null)
+            it.showingHome = true
+        }
+        overlay = Overlay.NONE
+        if (isTv) barVisible = false
+    }
+
+    fun goBack() {
+        val wv = currentTab?.webView ?: return
+        if (wv.canGoBack()) wv.goBack()
+    }
+
+    fun goForward() {
+        val wv = currentTab?.webView ?: return
+        if (wv.canGoForward()) wv.goForward()
+    }
+
+    fun reloadOrStop() {
+        val t = currentTab ?: return
+        val wv = t.webView ?: return
+        if (t.loading) wv.stopLoading() else wv.reload()
+    }
+
+    fun newTab(incognito: Boolean) {
+        tabs.newTab(null, incognito)
+        overlay = Overlay.NONE
+    }
+
+    fun selectTab(t: BrowserTab) {
+        tabs.select(t)
+        overlay = Overlay.NONE
+    }
+
+    fun openTabs() {
+        currentTab?.captureThumbnail()
+        overlay = Overlay.TABS
+    }
+
+    fun showBar(focus: Boolean) {
+        if (overlay != Overlay.NONE) return
+        barVisible = true
+        if (focus) barFocusTick++
+    }
+
+    fun hideBar() {
+        if (isTv) barVisible = false
+        currentTab?.webView?.requestFocus()
+    }
+
+    fun toggleBar() {
+        if (overlayNeeded) return
+        if (isTv && barVisible) hideBar() else showBar(focus = true)
+    }
+
+    fun startVoice() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Aramak istediğinizi söyleyin")
+        }
+        try {
+            voiceLauncher.launch(i)
+        } catch (e: ActivityNotFoundException) {
+            toast("Bu cihazda sesli arama bulunamadı")
+        }
+    }
+
+    fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    // ================= Video =================
+
+    fun play(c: MediaCandidate) {
+        val t = currentTab
+        t?.webView?.evaluateJavascript(PageScripts.PAUSE_ALL, null)
+        val ua = t?.webView?.settings?.userAgentString
+        val cookie = CookieManager.getInstance().getCookie(c.url)
+        val headers = Bundle()
+        if (!ua.isNullOrEmpty()) headers.putString("User-Agent", ua)
+        c.referer?.takeIf { it.startsWith("http") }?.let { headers.putString("Referer", it) }
+        c.origin?.takeIf { it.startsWith("http") }?.let { headers.putString("Origin", it) }
+        if (!cookie.isNullOrEmpty()) headers.putString("Cookie", cookie)
+        val title = c.pageTitle.ifBlank { t?.title ?: "" }.ifBlank { c.label }
+        startActivity(PlayerActivity.intent(this, c.url, c.kind.name, title, headers))
+        overlay = Overlay.NONE
+    }
+
+    fun playBest() {
+        val t = currentTab ?: return
+        when (t.media.size) {
+            0 -> toast("Bu sayfada video bulunamadı")
+            1 -> play(t.media[0])
+            else -> overlay = Overlay.VIDEOS
+        }
+    }
+
+    override fun onMediaFound(tab: BrowserTab, candidate: MediaCandidate) {
+        if (tab !== currentTab) return
+        if (Prefs.current.videoMode == VideoMode.AUTO_OPEN && !tab.autoOpenedForPage && overlay == Overlay.NONE) {
+            tab.autoOpenedForPage = true
+            play(candidate)
+        }
+    }
+
+    override fun onPlayDirect(tab: BrowserTab, candidate: MediaCandidate) {
+        play(candidate)
+    }
+
+    // ================= TabHost =================
+
+    override fun openInNewTab(url: String, from: BrowserTab) {
+        tabs.newTab(url, from.incognito)
+    }
+
+    override fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+        if (customView != null) {
+            callback.onCustomViewHidden()
+            return
+        }
+        customView = view
+        customCallback = callback
+        customContainer.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+        customContainer.visibility = View.VISIBLE
+        barVisible = false
+    }
+
+    override fun hideCustomView() {
+        val v = customView ?: return
+        customContainer.removeView(v)
+        customContainer.visibility = View.GONE
+        customView = null
+        val cb = customCallback
+        customCallback = null
+        try {
+            cb?.onCustomViewHidden()
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onDownload(tab: BrowserTab, url: String, userAgent: String, contentDisposition: String?, mimeType: String?) {
+        try {
+            val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val req = DownloadManager.Request(Uri.parse(url)).apply {
+                setMimeType(mimeType)
+                addRequestHeader("User-Agent", userAgent)
+                CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
+                setTitle(name)
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                } else {
+                    setDestinationInExternalFilesDir(this@MainActivity, Environment.DIRECTORY_DOWNLOADS, name)
+                }
+            }
+            (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            toast("İndiriliyor: $name")
+        } catch (e: Exception) {
+            toast("İndirme başlatılamadı")
+        }
+    }
+
+    override fun onExternalIntent(intent: Intent): Boolean = try {
+        intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        intent.component = null
+        startActivity(intent)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    // ================= Ayarlar eylemleri =================
+
+    fun clearCache() {
+        currentTab?.webView?.clearCache(true) ?: WebView(this).apply { clearCache(true); destroy() }
+        toast("Önbellek temizlendi")
+    }
+
+    fun clearCookies() {
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        WebStorage.getInstance().deleteAllData()
+        toast("Çerezler ve site verileri temizlendi")
+    }
+
+    fun clearHistory() {
+        BrowserDb.clearHistory()
+        tabs.tabs.forEach { it.webView?.clearHistory() }
+        toast("Geçmiş temizlendi")
+    }
+
+    fun setCursorMode(mode: CursorMode) {
+        Prefs.update { it.copy(cursorMode = mode) }
+        cursorOn = when (mode) {
+            CursorMode.ALWAYS -> true
+            CursorMode.OFF -> false
+            CursorMode.AUTO -> isTv
+        }
+    }
+
+    // ================= Tuşlar =================
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // Telefonda dokunulunca imleci gizle (yön tuşuna basılınca tekrar çıkar)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && cursorOn && !isTv && Prefs.current.cursorMode == CursorMode.AUTO) {
+            cursorOn = false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        val down = e.action == KeyEvent.ACTION_DOWN
+
+        when (code) {
+            KeyEvent.KEYCODE_BACK -> {
+                if (down) {
+                    if (e.repeatCount == 0) {
+                        backDownAt = e.eventTime
+                        backLongHandled = false
+                    } else if (!backLongHandled && e.eventTime - backDownAt > 650) {
+                        backLongHandled = true
+                        toggleBar()
+                    }
+                } else if (e.action == KeyEvent.ACTION_UP) {
+                    if (!backLongHandled && !e.isCanceled) handleBack()
+                    backLongHandled = false
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (!down) toggleBar()
+                return true
+            }
+            KeyEvent.KEYCODE_SEARCH -> {
+                if (!down) openAddress()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_HEADSETHOOK -> {
+                if (!down) currentTab?.webView?.evaluateJavascript(PageScripts.TOGGLE_PLAY, null)
+                return true
+            }
+            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                if (!overlayNeeded) {
+                    if (down) {
+                        val wv = currentTab?.webView
+                        val dir = if (code == KeyEvent.KEYCODE_PAGE_UP || code == KeyEvent.KEYCODE_CHANNEL_UP) -1 else 1
+                        wv?.let { it.scrollBy(0, (it.height * 0.8f).toInt() * dir) }
+                    }
+                    return true
+                }
+            }
+        }
+
+        if (customView == null && !overlayNeeded) {
+            val barFocused = barView.hasFocus()
+            if (barFocused) {
+                if (down && code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    hideBar()
+                    return true
+                }
+                return super.dispatchKeyEvent(e)
+            }
+            // Telefonda yön tuşu gelirse imleci aç (TV davranışını telefonda denemek için)
+            if (!cursorOn && isDpad(code) && Prefs.current.cursorMode != CursorMode.OFF) {
+                cursorOn = true
+            }
+            if (cursorOn && cursor.enabled && cursor.handleKey(e)) return true
+        } else if (customView != null && cursorOn && cursor.handleKey(e)) {
+            return true
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
+    private fun isDpad(code: Int) = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
+        code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_CENTER
+
+    private fun handleBack() {
+        if (customView != null) {
+            hideCustomView()
+            return
+        }
+        if (overlay != Overlay.NONE) {
+            overlay = Overlay.NONE
+            return
+        }
+        if (barVisible && isTv) {
+            hideBar()
+            return
+        }
+        if (!isTv && barView.hasFocus()) {
+            hideBar()
+            return
+        }
+        val t = currentTab ?: return
+        if (t.showingHome) {
+            if (t.webView != null && t.url.isNotEmpty()) {
+                t.showingHome = false
+            } else {
+                overlay = Overlay.EXIT
+            }
+            return
+        }
+        val wv = t.webView
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+            return
+        }
+        goHome()
+    }
+
+    // ================= Yaşam döngüsü =================
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            intent.dataString?.let { tabs.newTab(it, false) }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        currentTab?.webView?.let {
+            it.onPause()
+            it.pauseTimers()
+        }
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        currentTab?.webView?.let {
+            it.resumeTimers()
+            it.onResume()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) tabs.onTrimMemory()
+    }
+
+    override fun onDestroy() {
+        hideCustomView()
+        tabs.destroyAll()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+    }
+}

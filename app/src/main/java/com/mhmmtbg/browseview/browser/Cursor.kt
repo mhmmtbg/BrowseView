@@ -1,0 +1,303 @@
+package com.mhmmtbg.browseview.browser
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.Choreographer
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import com.mhmmtbg.browseview.video.PageScripts
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sign
+
+/** Ekrandaki sanal fare imleci ve yakındaki tıklanabilir öğenin vurgusu (düz çizim, gölgesiz). */
+class CursorView(ctx: Context) : View(ctx) {
+    var cx = 0f
+    var cy = 0f
+    var highlight: RectF? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val d = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(20, 22, 26); style = Paint.Style.STROKE; strokeWidth = 1.6f * d; strokeJoin = Paint.Join.ROUND
+    }
+    private val hl = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(76, 141, 255); style = Paint.Style.STROKE; strokeWidth = 2.5f * d
+    }
+    private val arrow = Path()
+
+    init {
+        isClickable = false
+        isFocusable = false
+        setWillNotDraw(false)
+    }
+
+    override fun onTouchEvent(event: MotionEvent?): Boolean = false
+
+    fun moveTo(x: Float, y: Float) {
+        cx = x
+        cy = y
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        highlight?.let { r ->
+            val p = 3 * d
+            canvas.drawRoundRect(r.left - p, r.top - p, r.right + p, r.bottom + p, 6 * d, 6 * d, hl)
+        }
+        val s = d * 1.15f
+        arrow.reset()
+        arrow.moveTo(cx, cy)
+        arrow.lineTo(cx, cy + 20 * s)
+        arrow.lineTo(cx + 5 * s, cy + 15.5f * s)
+        arrow.lineTo(cx + 8.5f * s, cy + 23 * s)
+        arrow.lineTo(cx + 11.5f * s, cy + 21.6f * s)
+        arrow.lineTo(cx + 8 * s, cy + 14.3f * s)
+        arrow.lineTo(cx + 14.5f * s, cy + 14.3f * s)
+        arrow.close()
+        canvas.drawPath(arrow, fill)
+        canvas.drawPath(arrow, stroke)
+    }
+}
+
+/**
+ * Yön tuşlarıyla ivmelenen imleç hareketi, kenarda sayfa kaydırma, tıklama ve
+ * tıklanabilir öğeye kenetlenme (snap). Koordinatlar [root] görünümüne göredir.
+ */
+class CursorController(
+    private val root: ViewGroup,
+    private val view: CursorView,
+    private val webView: () -> WebView?,
+    private val onTopEdge: () -> Unit,
+) {
+    private val d = root.resources.displayMetrics.density
+    private var left = false
+    private var right = false
+    private var up = false
+    private var down = false
+    private var holdStart = 0L
+    private var running = false
+    private var lastHoverQuery = 0L
+    private var lastJsScroll = 0L
+    private var jsScrollAccX = 0
+    private var jsScrollAccY = 0
+    private val choreographer = Choreographer.getInstance()
+    private val loc = IntArray(2)
+    private val rootLoc = IntArray(2)
+
+    var speedLevel = 2
+    var enabled = false
+        set(value) {
+            field = value
+            if (!value) {
+                left = false; right = false; up = false; down = false
+                view.highlight = null
+            }
+            view.visibility = if (value) View.VISIBLE else View.GONE
+        }
+
+    fun centerIfNeeded() {
+        if (view.cx <= 0f && view.cy <= 0f && root.width > 0) {
+            view.moveTo(root.width / 2f, root.height / 2f)
+        }
+    }
+
+    private fun anyPressed() = left || right || up || down
+
+    /** Tuş olayını işler; tükettiyse true. */
+    fun handleKey(e: KeyEvent): Boolean {
+        if (!enabled) return false
+        val isDown = e.action == KeyEvent.ACTION_DOWN
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> left = isDown
+            KeyEvent.KEYCODE_DPAD_RIGHT -> right = isDown
+            KeyEvent.KEYCODE_DPAD_UP -> up = isDown
+            KeyEvent.KEYCODE_DPAD_DOWN -> down = isDown
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isDown && e.repeatCount == 0) click()
+                return true
+            }
+            else -> return false
+        }
+        if (isDown && e.repeatCount == 0) {
+            if (!running) holdStart = SystemClock.uptimeMillis()
+            view.highlight = null
+            step(nudge = true)
+        }
+        if (anyPressed() && !running) {
+            running = true
+            choreographer.postFrameCallback(frame)
+        }
+        if (!anyPressed()) {
+            running = false
+            querySnap(snap = true)
+        }
+        return true
+    }
+
+    private val frame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!anyPressed() || !enabled) {
+                running = false
+                return
+            }
+            step(nudge = false)
+            choreographer.postFrameCallback(this)
+        }
+    }
+
+    private fun step(nudge: Boolean) {
+        val held = SystemClock.uptimeMillis() - holdStart
+        val base = (2.5f + speedLevel * 1.5f) * d
+        val v = if (nudge) 6f * d else min(base + held / 1000f * base * 2.4f, base * 5.5f)
+        var dx = 0f
+        var dy = 0f
+        if (left) dx -= v
+        if (right) dx += v
+        if (up) dy -= v
+        if (down) dy += v
+        move(dx, dy, v)
+    }
+
+    private fun move(dx: Float, dy: Float, v: Float) {
+        val w = root.width.toFloat()
+        val h = root.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val edge = 6f * d
+        var nx = view.cx + dx
+        var ny = view.cy + dy
+        var scrollX = 0
+        var scrollY = 0
+        if (nx < edge) { if (dx < 0) scrollX = -(v * 1.6f).toInt(); nx = edge }
+        if (nx > w - edge) { if (dx > 0) scrollX = (v * 1.6f).toInt(); nx = w - edge }
+        if (ny < edge) { if (dy < 0) scrollY = -(v * 1.8f).toInt(); ny = edge }
+        if (ny > h - edge) { if (dy > 0) scrollY = (v * 1.8f).toInt(); ny = h - edge }
+        view.moveTo(nx, ny)
+        if (scrollX != 0 || scrollY != 0) scrollWeb(scrollX, scrollY)
+        hover()
+        val now = SystemClock.uptimeMillis()
+        if (now - lastHoverQuery > 160) {
+            lastHoverQuery = now
+            querySnap(snap = false)
+        }
+    }
+
+    /** İmlecin WebView içindeki koordinatı (null: imleç WebView üzerinde değil). */
+    private fun webPoint(wv: WebView): Pair<Float, Float>? {
+        if (!wv.isShown) return null
+        wv.getLocationInWindow(loc)
+        root.getLocationInWindow(rootLoc)
+        val x = view.cx - (loc[0] - rootLoc[0])
+        val y = view.cy - (loc[1] - rootLoc[1])
+        if (x < 0 || y < 0 || x > wv.width || y > wv.height) return null
+        return x to y
+    }
+
+    private fun scrollWeb(dx: Int, dy: Int) {
+        val wv = webView() ?: return
+        if (dy < 0 && !wv.canScrollVertically(-1)) {
+            // Sayfanın en üstünde yukarı: önce iç kaydırıcıyı dene, yine de araç çubuğunu aç
+            onTopEdge()
+        }
+        val canNative = (dy != 0 && wv.canScrollVertically(sign(dy.toFloat()).toInt())) ||
+            (dx != 0 && wv.canScrollHorizontally(sign(dx.toFloat()).toInt()))
+        if (canNative) {
+            wv.scrollBy(dx, dy)
+            return
+        }
+        // İç kaydırma kapları (overflow:auto) için JS ile kaydır, kareleri biriktirerek
+        jsScrollAccX += dx
+        jsScrollAccY += dy
+        val now = SystemClock.uptimeMillis()
+        if (now - lastJsScroll < 48) return
+        lastJsScroll = now
+        val p = webPoint(wv) ?: return
+        val js = PageScripts.scrollAt(p.first, p.second, wv.width, jsScrollAccX, jsScrollAccY)
+        jsScrollAccX = 0
+        jsScrollAccY = 0
+        wv.evaluateJavascript(js, null)
+    }
+
+    private fun hover() {
+        val wv = webView() ?: return
+        val p = webPoint(wv) ?: return
+        val t = SystemClock.uptimeMillis()
+        val ev = MotionEvent.obtain(t, t, MotionEvent.ACTION_HOVER_MOVE, p.first, p.second, 0)
+        ev.source = InputDevice.SOURCE_MOUSE
+        wv.dispatchGenericMotionEvent(ev)
+        ev.recycle()
+    }
+
+    /** İmlecin altındaki görünüme gerçek bir dokunuş gönderir (WebView ya da yerel düğmeler). */
+    fun click() {
+        val x = view.cx
+        val y = view.cy
+        val t = SystemClock.uptimeMillis()
+        val downEv = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+        downEv.source = InputDevice.SOURCE_TOUCHSCREEN
+        root.dispatchTouchEvent(downEv)
+        downEv.recycle()
+        val upEv = MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0)
+        upEv.source = InputDevice.SOURCE_TOUCHSCREEN
+        root.dispatchTouchEvent(upEv)
+        upEv.recycle()
+    }
+
+    private fun querySnap(snap: Boolean) {
+        val wv = webView() ?: run { view.highlight = null; return }
+        val p = webPoint(wv) ?: run { view.highlight = null; return }
+        val radius = (if (snap) 28f else 10f) * d
+        val js = PageScripts.nearestClickable(p.first, p.second, wv.width, radius)
+        val ox = view.cx - p.first
+        val oy = view.cy - p.second
+        wv.evaluateJavascript(js) { res ->
+            if (!enabled) return@evaluateJavascript
+            val s = try {
+                if (res == null || res == "null") "" else org.json.JSONArray("[$res]").getString(0)
+            } catch (_: Exception) {
+                ""
+            }
+            if (s.isEmpty() || s == "null") {
+                view.highlight = null
+                return@evaluateJavascript
+            }
+            try {
+                val o = JSONObject(s)
+                val l = o.getDouble("l").toFloat() + ox
+                val tp = o.getDouble("t").toFloat() + oy
+                val w = o.getDouble("w").toFloat()
+                val h = o.getDouble("h").toFloat()
+                val dist = o.getDouble("d").toFloat()
+                val r = RectF(l, tp, l + w, tp + h)
+                // Çok büyük alanları (ör. tüm sayfayı kaplayan bağlantı) vurgulama
+                if (w > root.width * 0.9f && h > root.height * 0.6f) {
+                    view.highlight = null
+                    return@evaluateJavascript
+                }
+                view.highlight = r
+                if (snap && dist > 0.5f && !anyPressed()) {
+                    val inset = min(6 * d, min(w, h) / 2f)
+                    val nx = view.cx.coerceIn(r.left + inset, r.right - inset)
+                    val ny = view.cy.coerceIn(r.top + inset, r.bottom - inset)
+                    if (abs(nx - view.cx) + abs(ny - view.cy) > 0.5f) view.moveTo(nx, ny)
+                }
+            } catch (_: Exception) {
+                view.highlight = null
+            }
+        }
+    }
+}

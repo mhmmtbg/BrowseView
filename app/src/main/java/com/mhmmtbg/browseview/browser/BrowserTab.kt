@@ -1,0 +1,483 @@
+package com.mhmmtbg.browseview.browser
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.mhmmtbg.browseview.adblock.AdBlocker
+import com.mhmmtbg.browseview.adblock.FilterEngine
+import com.mhmmtbg.browseview.data.BrowserDb
+import com.mhmmtbg.browseview.data.Prefs
+import com.mhmmtbg.browseview.video.MediaCandidate
+import com.mhmmtbg.browseview.video.MediaDetector
+import com.mhmmtbg.browseview.video.PageScripts
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.File
+
+/** Sekmenin Activity ile konuştuğu arayüz. */
+interface TabHost {
+    val context: Context
+    val isTv: Boolean
+    fun openInNewTab(url: String, from: BrowserTab)
+    fun onMediaFound(tab: BrowserTab, candidate: MediaCandidate)
+    fun onPlayDirect(tab: BrowserTab, candidate: MediaCandidate)
+    fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback)
+    fun hideCustomView()
+    fun onDownload(tab: BrowserTab, url: String, userAgent: String, contentDisposition: String?, mimeType: String?)
+    fun onExternalIntent(intent: Intent): Boolean
+}
+
+/**
+ * Tek bir sekme. WebView'ı uyutulduğunda (hibernate) yok edilir; durum Bundle'da saklanır
+ * ve sekme yeniden seçildiğinde geri yüklenir.
+ */
+class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost) {
+    var url by mutableStateOf("")
+    var title by mutableStateOf("")
+    var progress by mutableIntStateOf(100)
+    var loading by mutableStateOf(false)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var blockedCount by mutableIntStateOf(0)
+    var showingHome by mutableStateOf(true)
+    var thumbnail by mutableStateOf<ImageBitmap?>(null)
+    val media = mutableStateListOf<MediaCandidate>()
+
+    var lastActive = System.currentTimeMillis()
+    var autoOpenedForPage = false
+    var webView: WebView? = null
+        private set
+    val isHibernated: Boolean get() = webView == null && savedState != null
+
+    private var savedState: Bundle? = null
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var pageHost: String? = null
+    @Volatile private var pageUrl: String = ""
+    @Volatile private var pageTitle: String = ""
+    private val visitedHosts = HashSet<String>()
+    private var docStartScript = false
+
+    /** WebView yoksa oluşturur (gerekirse önceki durumdan geri yükler). */
+    fun ensureWebView(): WebView {
+        webView?.let { return it }
+        val wv = createWebView(host.context)
+        webView = wv
+        val st = savedState
+        savedState = null
+        if (st != null && wv.restoreState(st) != null) {
+            // geri yüklendi
+        } else if (url.isNotEmpty()) {
+            wv.loadUrl(url)
+        }
+        return wv
+    }
+
+    fun load(u: String) {
+        url = u
+        showingHome = false
+        pageHost = FilterEngine.hostOf(u)
+        ensureWebView().loadUrl(u)
+    }
+
+    /** Bellekten at: durumu kaydet, WebView'ı yok et. */
+    fun hibernate() {
+        val wv = webView ?: return
+        if (wv.url.isNullOrEmpty()) return
+        val b = Bundle()
+        wv.saveState(b)
+        savedState = b
+        destroyWebView()
+    }
+
+    fun destroy() {
+        destroyWebView()
+        savedState = null
+        if (incognito) clearIncognitoData()
+    }
+
+    private fun destroyWebView() {
+        val wv = webView ?: return
+        webView = null
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        wv.stopLoading()
+        wv.webChromeClient = null
+        wv.destroy()
+    }
+
+    fun onPause() {
+        webView?.onPause()
+    }
+
+    fun onResume() {
+        webView?.onResume()
+    }
+
+    fun applySettings() {
+        val wv = webView ?: return
+        wv.settings.userAgentString = UserAgents.forMode(host.context, Prefs.current.uaMode, host.isTv)
+    }
+
+    fun captureThumbnail() {
+        val wv = webView ?: return
+        if (wv.width <= 0 || wv.height <= 0 || showingHome) return
+        try {
+            val scale = 0.25f
+            val bmp = Bitmap.createBitmap((wv.width * scale).toInt().coerceAtLeast(1), (wv.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565)
+            val c = android.graphics.Canvas(bmp)
+            c.scale(scale, scale)
+            c.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(c)
+            thumbnail = bmp.asImageBitmap()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun clearIncognitoData() {
+        val cm = CookieManager.getInstance()
+        for (h in visitedHosts) {
+            for (scheme in listOf("https://", "http://")) {
+                val u = scheme + h
+                val cookies = cm.getCookie(u) ?: continue
+                cookies.split(";").forEach { kv ->
+                    val name = kv.substringBefore('=').trim()
+                    if (name.isNotEmpty()) cm.setCookie(u, "$name=; Max-Age=0; Path=/")
+                }
+            }
+        }
+        cm.flush()
+    }
+
+    private fun addMedia(c: MediaCandidate) {
+        if (media.any { it.url == c.url }) return
+        if (MediaDetector.isLikelyAd(c.url, c.durationSec)) return
+        if (AdBlocker.shouldBlock(c.url, pageHost)) return
+        media.add(c)
+        media.sortByDescending { MediaDetector.priority(it) }
+        host.onMediaFound(this, c)
+    }
+
+    private fun updateNav(view: WebView) {
+        canGoBack = view.canGoBack()
+        canGoForward = view.canGoForward()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWebView(ctx: Context): WebView {
+        val wv = WebView(ctx)
+        wv.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        wv.setBackgroundColor(android.graphics.Color.WHITE)
+        wv.isFocusable = true
+        wv.isFocusableInTouchMode = true
+        with(wv.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportZoom(true)
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = !Prefs.current.blockPopups
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            allowFileAccess = false
+            allowContentAccess = false
+            userAgentString = UserAgents.forMode(ctx, Prefs.current.uaMode, host.isTv)
+            if (incognito) {
+                cacheMode = WebSettings.LOAD_NO_CACHE
+                @Suppress("DEPRECATION")
+                saveFormData = false
+            }
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+
+        wv.addJavascriptInterface(Bridge(), PageScripts.BRIDGE)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(wv, PageScripts.BOOTSTRAP, setOf("*"))
+                docStartScript = true
+            } catch (_: Throwable) {
+                docStartScript = false
+            }
+        }
+
+        wv.webViewClient = Client()
+        wv.webChromeClient = Chrome()
+        wv.setDownloadListener { dUrl, ua, cd, mime, _ ->
+            val kind = MediaDetector.classify(dUrl, mime)
+            if (kind != null) {
+                host.onPlayDirect(this, MediaCandidate(dUrl, kind, pageUrl, pageTitle, pageUrl.ifEmpty { null }, MediaDetector.originOf(pageUrl)))
+            } else {
+                host.onDownload(this, dUrl, ua, cd, mime)
+            }
+        }
+        return wv
+    }
+
+    /** JS -> Kotlin köprüsü (tüm çerçevelerde erişilebilir; yalnızca zararsız yöntemler). */
+    private inner class Bridge {
+        @JavascriptInterface
+        fun onMedia(json: String) {
+            try {
+                val o = JSONObject(json)
+                val u = o.optString("url")
+                val type = o.optString("type")
+                val kind = MediaDetector.classify(u, type.ifEmpty { null }) ?: return
+                val frameUrl = o.optString("page").ifEmpty { pageUrl }
+                val c = MediaCandidate(
+                    url = u,
+                    kind = kind,
+                    pageUrl = pageUrl,
+                    pageTitle = pageTitle.ifEmpty { o.optString("title") },
+                    referer = frameUrl,
+                    origin = MediaDetector.originOf(frameUrl),
+                    durationSec = o.optDouble("dur", 0.0),
+                    fromNetwork = false,
+                )
+                main.post { addMedia(c) }
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun cosmetic(hostName: String, tokensJson: String, base: Int): String {
+            return try {
+                val arr = JSONArray(tokensJson)
+                val toks = ArrayList<String>(arr.length())
+                for (i in 0 until arr.length()) toks.add(arr.getString(i))
+                AdBlocker.cosmeticCss(hostName, toks, base == 1)
+            } catch (_: Exception) {
+                ""
+            }
+        }
+    }
+
+    private inner class Client : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val u = request.url.toString()
+            if (!u.startsWith("http")) return null
+            val ph = pageHost
+            if (!request.isForMainFrame && AdBlocker.shouldBlock(u, ph)) {
+                main.post { blockedCount++ }
+                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            }
+            if (!request.isForMainFrame) {
+                val kind = MediaDetector.classify(u, null)
+                if (kind != null) {
+                    val h = request.requestHeaders ?: emptyMap()
+                    val ref = h.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: pageUrl.ifEmpty { null }
+                    val org = h.entries.firstOrNull { it.key.equals("Origin", true) }?.value ?: MediaDetector.originOf(ref)
+                    val c = MediaCandidate(u, kind, pageUrl, pageTitle, ref, org, 0.0, true)
+                    main.post { addMedia(c) }
+                }
+            }
+            return null
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val u = request.url.toString()
+            val scheme = request.url.scheme?.lowercase() ?: ""
+            if (scheme == "http" || scheme == "https") {
+                if (request.isForMainFrame) {
+                    val kind = MediaDetector.classify(u, null)
+                    if (kind != null) {
+                        host.onPlayDirect(this@BrowserTab, MediaCandidate(u, kind, pageUrl, pageTitle, pageUrl.ifEmpty { null }, MediaDetector.originOf(pageUrl)))
+                        return true
+                    }
+                    // Kullanıcı etkileşimi olmadan reklam alanına yönlendirme -> engelle
+                    if (!request.hasGesture() && pageHost != null &&
+                        AdBlocker.shouldBlock(u, pageHost)
+                    ) {
+                        blockedCount++
+                        return true
+                    }
+                }
+                return false
+            }
+            if (scheme == "about" || scheme == "data" || scheme == "blob" || scheme == "javascript") return false
+            // intent://, market://, tel: vb.
+            try {
+                if (scheme == "intent") {
+                    val intent = Intent.parseUri(u, Intent.URI_INTENT_SCHEME)
+                    if (host.onExternalIntent(intent)) return true
+                    val fallback = intent.getStringExtra("browser_fallback_url")
+                    if (!fallback.isNullOrEmpty()) view.loadUrl(fallback)
+                    return true
+                }
+                host.onExternalIntent(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+            } catch (_: Exception) {
+            }
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) {
+            val newHost = FilterEngine.hostOf(u)
+            if (u != pageUrl) {
+                media.clear()
+                blockedCount = 0
+                autoOpenedForPage = false
+            }
+            url = u
+            pageUrl = u
+            pageHost = newHost
+            newHost?.let { visitedHosts.add(it) }
+            loading = true
+            showingHome = false
+            updateNav(view)
+        }
+
+        override fun onPageFinished(view: WebView, u: String) {
+            loading = false
+            url = u
+            pageUrl = u
+            title = view.title ?: title
+            pageTitle = title
+            updateNav(view)
+            if (!docStartScript) view.evaluateJavascript(PageScripts.BOOTSTRAP, null)
+            if (!incognito) BrowserDb.addHistory(u, title)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
+            if (u != url && !u.startsWith("about:")) {
+                url = u
+                pageUrl = u
+            }
+            updateNav(view)
+        }
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            progress = newProgress
+        }
+
+        override fun onReceivedTitle(view: WebView, t: String?) {
+            if (!t.isNullOrBlank()) {
+                title = t
+                pageTitle = t
+            }
+        }
+
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            val h = pageHost ?: return
+            if (icon == null || incognito) return
+            Favicons.save(host.context, h, icon)
+        }
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!isUserGesture && Prefs.current.blockPopups) {
+                blockedCount++
+                return false
+            }
+            val temp = WebView(view.context)
+            var handled = false
+            fun handle(target: String) {
+                if (handled) return
+                handled = true
+                if (AdBlocker.shouldBlock(target, pageHost) || (FilterEngine.hostOf(target) == null)) {
+                    blockedCount++
+                } else {
+                    host.openInNewTab(target, this@BrowserTab)
+                }
+                main.post { temp.destroy() }
+            }
+            temp.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                    handle(r.url.toString())
+                    return true
+                }
+
+                override fun onPageStarted(v: WebView, u: String, favicon: Bitmap?) {
+                    v.stopLoading()
+                    handle(u)
+                }
+            }
+            val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+            transport.webView = temp
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
+            host.showCustomView(view, callback)
+        }
+
+        override fun onHideCustomView() {
+            host.hideCustomView()
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            request.deny()
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback) {
+            callback.invoke(origin, false, false)
+        }
+    }
+}
+
+/** Site simgelerini dosya önbelleğinde tutar. */
+object Favicons {
+    fun file(ctx: Context, host: String): File =
+        File(File(ctx.filesDir, "favicons").apply { mkdirs() }, host.removePrefix("www.") + ".png")
+
+    fun save(ctx: Context, host: String, bmp: Bitmap) {
+        Thread {
+            try {
+                file(ctx, host).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+}
+
+object UserAgents {
+    fun forMode(ctx: Context, mode: com.mhmmtbg.browseview.data.UaMode, isTv: Boolean): String {
+        val def = try {
+            WebSettings.getDefaultUserAgent(ctx)
+        } catch (_: Exception) {
+            "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+        }
+        val chrome = Regex("Chrome/([\\d.]+)").find(def)?.groupValues?.get(1) ?: "130.0.0.0"
+        val effective = if (mode == com.mhmmtbg.browseview.data.UaMode.AUTO) {
+            if (isTv) com.mhmmtbg.browseview.data.UaMode.DESKTOP else com.mhmmtbg.browseview.data.UaMode.MOBILE
+        } else mode
+        return when (effective) {
+            com.mhmmtbg.browseview.data.UaMode.DESKTOP ->
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36"
+            com.mhmmtbg.browseview.data.UaMode.TV ->
+                "Mozilla/5.0 (Linux; Android 12; SMART-TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36 SmartTV"
+            else -> def.replace("; wv)", ")").replace(Regex(" Version/[\\d.]+"), "")
+        }
+    }
+}
