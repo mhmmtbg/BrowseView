@@ -111,8 +111,8 @@ class CursorController(
         }
 
     fun centerIfNeeded() {
-        if (view.cx <= 0f && view.cy <= 0f && root.width > 0) {
-            view.moveTo(root.width / 2f, root.height / 2f)
+        if (view.cx <= 0f && view.cy <= 0f && view.width > 0) {
+            view.moveTo(view.width / 2f, view.height / 2f)
         }
     }
 
@@ -174,8 +174,8 @@ class CursorController(
     }
 
     private fun move(dx: Float, dy: Float, v: Float) {
-        val w = root.width.toFloat()
-        val h = root.height.toFloat()
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
         if (w <= 0f || h <= 0f) return
         val edge = 6f * d
         var nx = view.cx + dx
@@ -200,7 +200,7 @@ class CursorController(
     private fun webPoint(wv: WebView): Pair<Float, Float>? {
         if (!wv.isShown) return null
         wv.getLocationInWindow(loc)
-        root.getLocationInWindow(rootLoc)
+        view.getLocationInWindow(rootLoc)
         val x = view.cx - (loc[0] - rootLoc[0])
         val y = view.cy - (loc[1] - rootLoc[1])
         if (x < 0 || y < 0 || x > wv.width || y > wv.height) return null
@@ -244,8 +244,9 @@ class CursorController(
 
     /** İmlecin altındaki görünüme gerçek bir dokunuş gönderir (WebView ya da yerel düğmeler). */
     fun click() {
-        val x = view.cx
-        val y = view.cy
+        // İmleç görünümü kökün iç boşluğu (sistem çubukları) kadar kaymış olabilir
+        val x = view.cx + view.left
+        val y = view.cy + view.top
         val t = SystemClock.uptimeMillis()
         val downEv = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
         downEv.source = InputDevice.SOURCE_TOUCHSCREEN
@@ -284,7 +285,7 @@ class CursorController(
                 val dist = o.getDouble("d").toFloat()
                 val r = RectF(l, tp, l + w, tp + h)
                 // Çok büyük alanları (ör. tüm sayfayı kaplayan bağlantı) vurgulama
-                if (w > root.width * 0.9f && h > root.height * 0.6f) {
+                if (w > view.width * 0.9f && h > view.height * 0.6f) {
                     view.highlight = null
                     return@evaluateJavascript
                 }

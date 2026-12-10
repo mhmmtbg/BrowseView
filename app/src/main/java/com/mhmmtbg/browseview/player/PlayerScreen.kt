@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -234,27 +235,39 @@ private fun PlayerInner(act: PlayerActivity) {
         }
 
         if (osd && err == null) {
-            // Üst bar
-            Column(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xB3000000)).padding(horizontal = 20.dp, vertical = 12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn(Ico.Back, "Kapat", { act.finish() }, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        act.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Üst bar (dar ekranda seçenekler başlığın altına iner)
+            BoxWithConstraints(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                val compact = maxWidth < 700.dp
+                Column(
+                    Modifier.fillMaxWidth().background(Color(0xB3000000)).padding(horizontal = if (compact) 12.dp else 20.dp, vertical = 10.dp),
+                ) {
+                    val buttons: @Composable () -> Unit = {
                         Panel.entries.forEach { pn ->
                             val label = when (pn) {
                                 Panel.SPEED -> if (speed == 1f) "Hız" else "Hız ${fmtSpeed(speed)}"
+                                Panel.ASPECT -> "Görüntü"
                                 else -> pn.title
                             }
                             FocusBox(onClick = { panel = pn; touch() }, bg = Color(0x33FFFFFF), focusedBg = Color(0x55FFFFFF)) {
-                                Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                Text(
+                                    label, color = Color.White, fontSize = 14.sp, maxLines = 1, softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
                             }
                         }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBtn(Ico.Back, "Kapat", { act.finish() }, tint = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            act.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { buttons() }
+                    }
+                    if (compact) {
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { buttons() }
                     }
                 }
             }

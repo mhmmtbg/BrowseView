@@ -38,4 +38,14 @@ class MediaDetectorTest {
         assertEquals("https://a.com", MediaDetector.originOf("https://a.com/b/c?d"))
         assertEquals("https://a.com:8443", MediaDetector.originOf("https://a.com:8443"))
     }
+
+    @Test fun extensionlessPlaylists() {
+        assertTrue(MediaDetector.maybePlaylist("https://cdn.x.com/hls/abc123?token=9"))
+        assertTrue(MediaDetector.maybePlaylist("https://x.com/api/source/77"))
+        assertFalse(MediaDetector.maybePlaylist("https://x.com/hls/player.js"))
+        assertFalse(MediaDetector.maybePlaylist("https://x.com/api/user"))
+        assertEquals(MediaKind.HLS, MediaDetector.sniffContent("\uFEFF#EXTM3U\n#EXT-X-VERSION:3"))
+        assertEquals(MediaKind.DASH, MediaDetector.sniffContent("<?xml version=\"1.0\"?><MPD xmlns=..."))
+        assertNull(MediaDetector.sniffContent("{\"ok\":true}"))
+    }
 }

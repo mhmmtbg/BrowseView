@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,16 +77,27 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-private fun Panel(title: String, act: MainActivity, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(C.bg).blockTouches().padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconBtn(Ico.Back, "Kapat", { act.overlay = Overlay.NONE })
-            Spacer(Modifier.width(8.dp))
-            Text(title, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            actions()
+private fun Panel(title: String, act: MainActivity, actions: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(C.bg).blockTouches()) {
+        val compact = maxWidth < 600.dp
+        Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 12.dp else 20.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                IconBtn(Ico.Back, "Kapat", { act.overlay = Overlay.NONE })
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    title, color = C.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                if (!compact && actions != null) actions()
+            }
+            // Dar ekranda eylem düğmeleri başlığın altına, gerekirse alt satıra kayar
+            if (compact && actions != null) {
+                Spacer(Modifier.height(8.dp))
+                actions()
+            }
+            Spacer(Modifier.height(12.dp))
+            content()
         }
-        Spacer(Modifier.height(12.dp))
-        content()
     }
 }
 
@@ -140,7 +154,7 @@ fun AddressEntry(act: MainActivity) {
         }
         Spacer(Modifier.height(12.dp))
         if (tab != null && !tab.showingHome && tab.url.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextBtn("Yenile", { tab.webView?.reload(); act.overlay = Overlay.NONE }, icon = Ico.Refresh)
                 TextBtn("Geri", { act.goBack(); act.overlay = Overlay.NONE }, icon = Ico.Back)
                 TextBtn("İleri", { act.goForward(); act.overlay = Overlay.NONE }, icon = Ico.Forward)
@@ -179,7 +193,7 @@ fun TabSwitcher(act: MainActivity) {
         runCatching { currentFocus.requestFocus() }
     }
     Panel("Sekmeler (${list.size})", act, actions = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextBtn("Yeni", { act.newTab(false) }, icon = Ico.Plus)
             TextBtn("Gizli", { act.newTab(true) }, icon = Ico.Mask)
             TextBtn("Tümünü Kapat", { act.tabs.closeAll(); act.overlay = Overlay.NONE }, icon = Ico.Trash, danger = true)
@@ -244,12 +258,20 @@ fun TabSwitcher(act: MainActivity) {
 @Composable
 fun VideosPanel(act: MainActivity) {
     val tab = act.currentTab ?: return
-    Panel("Sayfada bulunan videolar", act) {
-        if (tab.media.isEmpty()) {
-            Text("Bu sayfada henüz video yakalanmadı. Videoyu sayfada başlatmayı deneyin.", color = C.sub, fontSize = 14.sp)
-        }
+    var logVersion by remember { mutableStateOf(0) }
+    var showLog by remember { mutableStateOf(tab.media.isEmpty()) }
+    val log = remember(logVersion, showLog) { if (showLog) tab.recentRequests() else emptyList() }
+    Panel("Sayfadaki videolar", act) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tab.media.toList(), key = { it.url }) { m ->
+            if (tab.media.isEmpty()) {
+                item {
+                    Text(
+                        "Bu sayfada henüz video yakalanmadı. Videoyu sayfada oynatmayı başlatın; oynatma başladığında akış yakalanır.",
+                        color = C.sub, fontSize = 14.sp,
+                    )
+                }
+            }
+            items(tab.media.toList(), key = { "m" + it.url }) { m ->
                 val first = m === tab.media.firstOrNull()
                 FocusBox(
                     onClick = { act.play(m) },
@@ -271,6 +293,33 @@ fun VideosPanel(act: MainActivity) {
                         }
                         Icon(Ico.Play, null, tint = C.accent, modifier = Modifier.size(20.dp))
                     }
+                }
+            }
+            item {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 12.dp),
+                ) {
+                    TextBtn(if (showLog) "Ağ isteklerini gizle" else "Ağ isteklerini göster", { showLog = !showLog }, autoFocus = tab.media.isEmpty())
+                    if (showLog) TextBtn("Yenile", { logVersion++ }, icon = Ico.Refresh)
+                }
+            }
+            if (showLog) {
+                item {
+                    Text(
+                        "Son istekler (en yeni üstte). Kırmızı: reklam engelleyici kesti · Mavi: video akışı",
+                        color = C.sub, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                items(log.size) { i ->
+                    val e = log[i]
+                    val color = when (e.state) {
+                        com.mhmmtbg.browseview.browser.NetEntry.BLOCKED -> C.danger
+                        com.mhmmtbg.browseview.browser.NetEntry.MEDIA -> C.accent
+                        else -> C.sub
+                    }
+                    Text(e.url, color = color, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -314,7 +363,7 @@ fun DialEditor(act: MainActivity) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextBtn("Kaydet", {
                     val u = UrlUtil.toUrl(url, Prefs.current.searchEngine.template)
                     if (u.isNotEmpty()) {
@@ -344,12 +393,23 @@ private fun SettingRow(title: String, value: String? = null, sub: String? = null
         autoFocus = autoFocus,
         contentAlignment = Alignment.CenterStart,
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = C.text, fontSize = 15.sp)
-                if (sub != null) Text(sub, color = C.sub, fontSize = 12.sp)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Değer en fazla satırın %40'ını alır; başlık hiçbir zaman sıkışmaz
+            val valueMax = maxWidth * 0.4f
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = C.text, fontSize = 15.sp)
+                    if (sub != null) Text(sub, color = C.sub, fontSize = 12.sp)
+                }
+                if (value != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        value, color = C.accent, fontSize = 14.sp, textAlign = TextAlign.End,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = valueMax),
+                    )
+                }
             }
-            if (value != null) Text(value, color = C.accent, fontSize = 14.sp)
         }
     }
 }
@@ -417,12 +477,16 @@ fun SettingsScreen(act: MainActivity) {
             }
 
             SectionTitle("Video Yakalama")
-            SettingRow("Video bulunduğunda", s.videoMode.label) {
+            SettingRow("Video bulunduğunda", s.videoMode.label, sub = "Otomatik açık: sayfada video yakalanınca oynatıcı kendiliğinden açılır") {
                 Prefs.update { it.copy(videoMode = it.videoMode.nextValue<VideoMode>()) }
             }
 
+            SettingRow("Bu sayfanın video tanılaması", sub = "Yakalanan videolar ve son ağ istekleri") {
+                act.overlay = Overlay.VIDEOS
+            }
+
             SectionTitle("Kumanda ve İmleç")
-            SettingRow("Sanal imleç", s.cursorMode.label) {
+            SettingRow("Sanal imleç", s.cursorMode.label, sub = "Otomatik: TV'de açık, telefonda yön tuşuna basınca açılır") {
                 act.setCursorMode(s.cursorMode.nextValue<CursorMode>())
             }
             SettingRow("İmleç hızı", listOf("Yavaş", "Orta", "Hızlı")[(s.cursorSpeed - 1).coerceIn(0, 2)]) {

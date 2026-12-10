@@ -34,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.mhmmtbg.browseview.browser.BrowserTab
 import com.mhmmtbg.browseview.browser.CursorController
@@ -190,6 +193,18 @@ class MainActivity : ComponentActivity(), TabHost {
         cursor.enabled = false
 
         setContentView(root)
+
+        // Android 15+ uçtan uca çizim: içerik durum/gezinme çubuğu ve klavyenin altına girmesin
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
     }
 
     // ================= Gezinme =================
@@ -300,7 +315,7 @@ class MainActivity : ComponentActivity(), TabHost {
     fun playBest() {
         val t = currentTab ?: return
         when (t.media.size) {
-            0 -> toast("Bu sayfada video bulunamadı")
+            0 -> overlay = Overlay.VIDEOS
             1 -> play(t.media[0])
             else -> overlay = Overlay.VIDEOS
         }

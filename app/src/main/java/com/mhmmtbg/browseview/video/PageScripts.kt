@@ -20,11 +20,25 @@ object PageScripts {
       if (!u) return; u = String(u);
       if (u.indexOf('blob:') === 0 || u.indexOf('data:') === 0 || u.indexOf('mediasource:') === 0) return;
       var abs = new URL(u, location.href).href;
-      if (sent[abs]) return; sent[abs] = 1;
+      var key = abs + '|' + (type || '');
+      if (sent[key]) return; sent[key] = 1;
       var n = N(); if (!n || !n.onMedia) return;
       n.onMedia(JSON.stringify({url: abs, type: type || '', dur: (dur && isFinite(dur)) ? dur : 0, page: location.href, title: document.title || ''}));
     } catch (e) {}
   }
+  // Yanıt içeriğine bakarak uzantısız oynatma listelerini tanı (#EXTM3U / <MPD)
+  function sniff(u, txt, ct){
+    try {
+      ct = String(ct || '').toLowerCase();
+      if (ct.indexOf('mpegurl') >= 0) { post(u, 'application/x-mpegurl'); return; }
+      if (ct.indexOf('dash+xml') >= 0) { post(u, 'application/dash+xml'); return; }
+      if (typeof txt !== 'string' || !txt) return;
+      var h = txt.slice(0, 400).replace(/^\uFEFF/, '').replace(/^\s+/, '');
+      if (h.indexOf('#EXTM3U') === 0) post(u, 'application/x-mpegurl');
+      else if (h.indexOf('<MPD') >= 0 || (h.indexOf('<?xml') === 0 && txt.slice(0, 1500).indexOf('<MPD') >= 0)) post(u, 'application/dash+xml');
+    } catch (e) {}
+  }
+  var STATIC = /\.(js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|ts|m4s|m4a|aac|mp3|mp4|webm|vtt|srt|wasm)(\?|#|$)/i;
   function scanEl(el){
     try {
       if (el.tagName === 'SOURCE') { post(el.src, el.type, 0); return; }
@@ -33,26 +47,88 @@ object PageScripts {
       for (var i = 0; i < ss.length; i++) post(ss[i].src, ss[i].type, el.duration);
     } catch (e) {}
   }
+  function scanPlayers(){
+    try {
+      if (typeof window.jwplayer === 'function') {
+        var j = window.jwplayer(); var it = j && j.getPlaylistItem && j.getPlaylistItem();
+        if (it) {
+          if (it.file) post(it.file, '');
+          var srcs = it.sources || [];
+          for (var i = 0; i < srcs.length; i++) {
+            var t = String(srcs[i].type || '').toLowerCase();
+            post(srcs[i].file, t === 'hls' || t === 'm3u8' ? 'application/x-mpegurl' : (t === 'dash' || t === 'mpd' ? 'application/dash+xml' : ''));
+          }
+        }
+      }
+    } catch (e) {}
+    try {
+      if (window.videojs && window.videojs.getPlayers) {
+        var ps = window.videojs.getPlayers();
+        for (var k in ps) { var p = ps[k]; if (p && p.currentSrc) post(p.currentSrc(), p.currentType ? p.currentType() : ''); }
+      }
+    } catch (e) {}
+  }
   function scan(){
     try { var vs = document.querySelectorAll('video,source'); for (var i = 0; i < vs.length; i++) scanEl(vs[i]); } catch (e) {}
+    scanPlayers();
   }
   try {
     var oPlay = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function(){ try { if (this.tagName === 'VIDEO') scanEl(this); } catch (e) {} return oPlay.apply(this, arguments); };
+    HTMLMediaElement.prototype.play = function(){ try { if (this.tagName === 'VIDEO') { scanEl(this); scanPlayers(); } } catch (e) {} return oPlay.apply(this, arguments); };
   } catch (e) {}
   var MRE = /\.(m3u8|mpd)(\?|#|&|$)/i;
   try {
     var oOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function(m, u){ try { if (MRE.test(String(u))) post(u, ''); } catch (e) {} return oOpen.apply(this, arguments); };
+    XMLHttpRequest.prototype.open = function(m, u){
+      try { this.__bvUrl = String(u); if (MRE.test(String(u))) post(u, ''); } catch (e) {}
+      return oOpen.apply(this, arguments);
+    };
+    var oSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function(){
+      try {
+        var x = this;
+        if (!STATIC.test(x.__bvUrl || '')) {
+          x.addEventListener('load', function(){
+            try {
+              var ct = x.getResponseHeader('content-type');
+              var txt = (x.responseType === '' || x.responseType === 'text') ? x.responseText : null;
+              sniff(x.responseURL || x.__bvUrl, txt, ct);
+            } catch (e) {}
+          });
+        }
+      } catch (e) {}
+      return oSend.apply(this, arguments);
+    };
   } catch (e) {}
   try {
     if (window.fetch) {
       var oF = window.fetch;
-      window.fetch = function(i, o){ try { var u = (typeof i === 'string') ? i : (i && i.url); if (u && MRE.test(u)) post(u, ''); } catch (e) {} return oF.apply(this, arguments); };
+      window.fetch = function(i, o){
+        var u = null;
+        try { u = (typeof i === 'string') ? i : (i && i.url); if (u && MRE.test(u)) post(u, ''); } catch (e) {}
+        var pr = oF.apply(this, arguments);
+        try {
+          if (u && !STATIC.test(u)) {
+            pr.then(function(r){
+              try {
+                var ct = String(r.headers.get('content-type') || '').toLowerCase();
+                var ru = r.url || u;
+                if (ct.indexOf('mpegurl') >= 0 || ct.indexOf('dash+xml') >= 0) { sniff(ru, null, ct); return; }
+                if (/^(image|font|video|audio)\//.test(ct) || ct.indexOf('javascript') >= 0 || ct.indexOf('css') >= 0 || ct.indexOf('html') >= 0) return;
+                var cl = parseInt(r.headers.get('content-length') || '0', 10) || 0;
+                if (ct.indexOf('octet-stream') >= 0 && (cl <= 0 || cl > 300000)) return;
+                if (cl > 2000000) return;
+                r.clone().text().then(function(t){ sniff(ru, t, ct); }).catch(function(){});
+              } catch (e) {}
+            }).catch(function(){});
+          }
+        } catch (e) {}
+        return pr;
+      };
     }
   } catch (e) {}
-  document.addEventListener('loadedmetadata', function(e){ var t = e.target; if (t && t.tagName === 'VIDEO') scanEl(t); }, true);
-  document.addEventListener('play', function(e){ var t = e.target; if (t && t.tagName === 'VIDEO') scanEl(t); }, true);
+  document.addEventListener('loadedmetadata', function(e){ var t = e.target; if (t && t.tagName === 'VIDEO') { scanEl(t); scanPlayers(); } }, true);
+  document.addEventListener('play', function(e){ var t = e.target; if (t && t.tagName === 'VIDEO') { scanEl(t); scanPlayers(); } }, true);
 
   // ---- Kozmetik filtreleme ----
   var seen = {}; var cosInit = false; var styleEl = null;

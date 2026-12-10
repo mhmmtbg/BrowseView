@@ -207,7 +207,7 @@ fun TextBtn(
                 Icon(icon, null, tint = if (danger) C.danger else C.text, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, color = if (danger) C.danger else C.text, fontSize = 15.sp)
+            Text(text, color = if (danger) C.danger else C.text, fontSize = 15.sp, maxLines = 1, softWrap = false)
         }
     }
 }

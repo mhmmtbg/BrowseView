@@ -20,13 +20,13 @@ enum class UaMode(val label: String) {
 }
 
 enum class VideoMode(val label: String) {
-    NOTIFY("Sadece bildir (buton göster)"),
-    AUTO_OPEN("Otomatik oynatıcıda aç"),
+    NOTIFY("Buton göster"),
+    AUTO_OPEN("Otomatik aç"),
 }
 
 enum class CursorMode(val label: String) {
-    AUTO("Otomatik (TV'de açık, telefonda yön tuşuyla)"),
-    ALWAYS("Her zaman açık"),
+    AUTO("Otomatik"),
+    ALWAYS("Her zaman"),
     OFF("Kapalı"),
 }
 

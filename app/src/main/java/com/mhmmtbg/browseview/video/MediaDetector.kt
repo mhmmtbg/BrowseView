@@ -76,6 +76,29 @@ object MediaDetector {
         return false
     }
 
+    private val STATIC_EXT = Regex("""\.(js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|ts|m4s|m4a|aac|mp3|vtt|srt|wasm|html?|xml|json|map)$""")
+    private val HINTS = listOf(
+        "m3u", "hls", "playlist", "master", "manifest", "stream", "/video", "/play", "source", "/media", "/file", "/embed/", "/get",
+    )
+
+    /** Uzantısından anlaşılamayan ama oynatma listesi olabilecek istek mi? (içeriği okunarak doğrulanır) */
+    fun maybePlaylist(url: String): Boolean {
+        val lower = url.lowercase()
+        if (!lower.startsWith("http")) return false
+        val path = lower.substringBefore('#').substringBefore('?')
+        if (STATIC_EXT.containsMatchIn(path)) return false
+        if (PROGRESSIVE_EXT.any { path.endsWith(it) }) return false
+        return HINTS.any { lower.contains(it) }
+    }
+
+    /** İçeriğin başından akış türünü tanır. */
+    fun sniffContent(head: String): MediaKind? {
+        val h = head.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        if (h.startsWith("#EXTM3U")) return MediaKind.HLS
+        if (h.contains("<MPD")) return MediaKind.DASH
+        return null
+    }
+
     /** HLS ana listesi gibi görünen URL'ler öne alınır (master/index/playlist). */
     fun priority(c: MediaCandidate): Int {
         val l = c.url.lowercase()

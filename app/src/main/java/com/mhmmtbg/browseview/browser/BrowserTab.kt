@@ -85,6 +85,22 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     private val visitedHosts = HashSet<String>()
     private var docStartScript = false
 
+    /** Tanılama için son ağ istekleri (en yeni başta). */
+    private val netLog = ArrayDeque<NetEntry>()
+    private val probed = HashSet<String>()
+    @Volatile private var probeCount = 0
+    @Volatile private var pageGen = 0
+    @Volatile private var currentUa = ""
+
+    fun recentRequests(): List<NetEntry> = synchronized(netLog) { netLog.toList() }
+
+    private fun log(e: NetEntry) {
+        synchronized(netLog) {
+            netLog.addFirst(e)
+            while (netLog.size > 120) netLog.removeLast()
+        }
+    }
+
     /** WebView yoksa oluşturur (gerekirse önceki durumdan geri yükler). */
     fun ensureWebView(): WebView {
         webView?.let { return it }
@@ -142,7 +158,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
 
     fun applySettings() {
         val wv = webView ?: return
-        wv.settings.userAgentString = UserAgents.forMode(host.context, Prefs.current.uaMode, host.isTv)
+        currentUa = UserAgents.forMode(host.context, Prefs.current.uaMode, host.isTv)
+        wv.settings.userAgentString = currentUa
     }
 
     fun captureThumbnail() {
@@ -211,7 +228,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             allowFileAccess = false
             allowContentAccess = false
-            userAgentString = UserAgents.forMode(ctx, Prefs.current.uaMode, host.isTv)
+            currentUa = UserAgents.forMode(ctx, Prefs.current.uaMode, host.isTv)
+            userAgentString = currentUa
             if (incognito) {
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 @Suppress("DEPRECATION")
@@ -289,16 +307,38 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             val ph = pageHost
             if (!request.isForMainFrame && AdBlocker.shouldBlock(u, ph)) {
                 main.post { blockedCount++ }
+                log(NetEntry(u, NetEntry.BLOCKED))
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
             if (!request.isForMainFrame) {
+                val h = request.requestHeaders ?: emptyMap()
+                val ref = h.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: pageUrl.ifEmpty { null }
+                val org = h.entries.firstOrNull { it.key.equals("Origin", true) }?.value ?: MediaDetector.originOf(ref)
                 val kind = MediaDetector.classify(u, null)
                 if (kind != null) {
-                    val h = request.requestHeaders ?: emptyMap()
-                    val ref = h.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: pageUrl.ifEmpty { null }
-                    val org = h.entries.firstOrNull { it.key.equals("Origin", true) }?.value ?: MediaDetector.originOf(ref)
+                    log(NetEntry(u, NetEntry.MEDIA))
                     val c = MediaCandidate(u, kind, pageUrl, pageTitle, ref, org, 0.0, true)
                     main.post { addMedia(c) }
+                } else {
+                    log(NetEntry(u, NetEntry.OK))
+                    // Uzantısız oynatma listesi olabilir: ilk baytlarına bakarak doğrula
+                    if (request.method.equals("GET", true) && MediaDetector.maybePlaylist(u) && probeCount < 30) {
+                        val key = u.substringBefore('#')
+                        val isNew = synchronized(probed) { probed.add(key) }
+                        if (isNew) {
+                            probeCount++
+                            val gen = pageGen
+                            val headers = HashMap(h)
+                            CookieManager.getInstance().getCookie(u)?.let { headers["Cookie"] = it }
+                            headers["User-Agent"] = currentUa
+                            PlaylistProbe.check(u, headers) { k ->
+                                if (gen != pageGen) return@check
+                                log(NetEntry(u, NetEntry.MEDIA))
+                                val c = MediaCandidate(u, k, pageUrl, pageTitle, ref, org, 0.0, true)
+                                main.post { addMedia(c) }
+                            }
+                        }
+                    }
                 }
             }
             return null
@@ -346,6 +386,10 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
                 media.clear()
                 blockedCount = 0
                 autoOpenedForPage = false
+                pageGen++
+                probeCount = 0
+                synchronized(probed) { probed.clear() }
+                synchronized(netLog) { netLog.clear() }
             }
             url = u
             pageUrl = u
@@ -478,6 +522,59 @@ object UserAgents {
             com.mhmmtbg.browseview.data.UaMode.TV ->
                 "Mozilla/5.0 (Linux; Android 12; SMART-TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome Safari/537.36 SmartTV"
             else -> def.replace("; wv)", ")").replace(Regex(" Version/[\\d.]+"), "")
+        }
+    }
+}
+
+data class NetEntry(val url: String, val state: Int) {
+    companion object {
+        const val OK = 0
+        const val BLOCKED = 1
+        const val MEDIA = 2
+    }
+}
+
+/** Şüpheli istekleri (uzantısız ama oynatma listesi olabilecek) ilk 2 KB'ını okuyarak doğrular. */
+object PlaylistProbe {
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+
+    fun check(url: String, headers: Map<String, String>, onMedia: (com.mhmmtbg.browseview.video.MediaKind) -> Unit) {
+        pool.execute {
+            var c: java.net.HttpURLConnection? = null
+            try {
+                c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8000
+                c.readTimeout = 8000
+                c.instanceFollowRedirects = true
+                for ((k, v) in headers) {
+                    if (k.equals("Range", true) || k.equals("Accept-Encoding", true)) continue
+                    c.setRequestProperty(k, v)
+                }
+                c.setRequestProperty("Range", "bytes=0-2047")
+                val code = c.responseCode
+                if (code !in 200..299) return@execute
+                val ct = c.contentType
+                MediaDetector.classify(url, ct)?.takeIf { it != com.mhmmtbg.browseview.video.MediaKind.PROGRESSIVE }?.let {
+                    onMedia(it)
+                    return@execute
+                }
+                val buf = ByteArray(2048)
+                var n = 0
+                c.inputStream.use { ins ->
+                    while (n < buf.size) {
+                        val r = ins.read(buf, n, buf.size - n)
+                        if (r <= 0) break
+                        n += r
+                    }
+                }
+                MediaDetector.sniffContent(String(buf, 0, n, Charsets.UTF_8))?.let(onMedia)
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    c?.disconnect()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 }
