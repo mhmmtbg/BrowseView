@@ -90,7 +90,8 @@ object PageScripts {
         if (!STATIC.test(x.__bvUrl || '')) {
           x.addEventListener('load', function(){
             try {
-              var ct = x.getResponseHeader('content-type');
+              var ct = String(x.getResponseHeader('content-type') || '').toLowerCase();
+              if (ct.indexOf('json') >= 0 || ct.indexOf('html') >= 0 || ct.indexOf('javascript') >= 0) return;
               var txt = (x.responseType === '' || x.responseType === 'text') ? x.responseText : null;
               sniff(x.responseURL || x.__bvUrl, txt, ct);
             } catch (e) {}
@@ -114,7 +115,7 @@ object PageScripts {
                 var ct = String(r.headers.get('content-type') || '').toLowerCase();
                 var ru = r.url || u;
                 if (ct.indexOf('mpegurl') >= 0 || ct.indexOf('dash+xml') >= 0) { sniff(ru, null, ct); return; }
-                if (/^(image|font|video|audio)\//.test(ct) || ct.indexOf('javascript') >= 0 || ct.indexOf('css') >= 0 || ct.indexOf('html') >= 0) return;
+                if (/^(image|font|video|audio)\//.test(ct) || ct.indexOf('javascript') >= 0 || ct.indexOf('css') >= 0 || ct.indexOf('html') >= 0 || ct.indexOf('json') >= 0 || ct.indexOf('protobuf') >= 0) return;
                 var cl = parseInt(r.headers.get('content-length') || '0', 10) || 0;
                 if (ct.indexOf('octet-stream') >= 0 && (cl <= 0 || cl > 300000)) return;
                 if (cl > 2000000) return;

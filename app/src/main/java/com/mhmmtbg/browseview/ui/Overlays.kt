@@ -439,7 +439,7 @@ fun SettingsScreen(act: MainActivity) {
             SettingRow("Varsayılan arama motoru", s.searchEngine.label, autoFocus = true) {
                 Prefs.update { it.copy(searchEngine = it.searchEngine.nextValue<SearchEngine>()) }
             }
-            SettingRow("Tarayıcı kimliği (User-Agent)", s.uaMode.label, sub = "Otomatik: TV'de masaüstü, telefonda mobil") {
+            SettingRow("Tarayıcı kimliği (User-Agent)", s.uaMode.label, sub = "Otomatik: hafif (mobil) sürüm; masaüstü sürüm TV'de yavaştır") {
                 Prefs.update { it.copy(uaMode = it.uaMode.nextValue<UaMode>()) }
                 act.tabs.tabs.forEach { t -> t.applySettings() }
                 tab?.webView?.reload()

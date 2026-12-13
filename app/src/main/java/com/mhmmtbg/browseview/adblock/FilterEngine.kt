@@ -189,7 +189,9 @@ class FilterEngine {
         forEachSuffix(h) { s -> cosmeticDomainExceptions[s]?.let { domainExceptions.addAll(it) } }
         val out = LinkedHashSet<String>()
         if (includeBase) {
-            out.addAll(cosmeticOther)
+            // Genel öznitelik seçicileri ([href*=..] vb.) her stil hesabında tüm sayfada değerlendirilir
+            // ve zayıf cihazlarda çok yavaşlatır; yalnızca az sayıda gömülü olanı kullan.
+            out.addAll(cosmeticOther.take(GENERIC_OTHER_INJECT))
             forEachSuffix(h) { s -> cosmeticByDomain[s]?.let { out.addAll(it) } }
         }
         for (t in tokens) cosmeticByKey[t]?.let { out.addAll(it) }
@@ -261,6 +263,7 @@ class FilterEngine {
         private val WS = Regex("\\s+")
         private val HOST_RE = Regex("^[a-z0-9.-]+\\.[a-z0-9-]+$")
         private const val MAX_GENERIC_OTHER = 4000
+        private const val GENERIC_OTHER_INJECT = 40
 
         private val SAFE_OPTIONS = setOf(
             "script", "image", "stylesheet", "subdocument", "xmlhttprequest", "xhr", "media",

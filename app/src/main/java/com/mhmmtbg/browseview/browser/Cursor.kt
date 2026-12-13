@@ -208,8 +208,8 @@ class CursorController(
     /** İmlecin WebView içindeki koordinatı (null: imleç WebView üzerinde değil). */
     private fun webPoint(wv: WebView): Pair<Float, Float>? {
         if (!wv.isShown) return null
-        wv.getLocationInWindow(loc)
-        view.getLocationInWindow(rootLoc)
+        wv.getLocationOnScreen(loc)
+        view.getLocationOnScreen(rootLoc)
         val x = view.cx - (loc[0] - rootLoc[0])
         val y = view.cy - (loc[1] - rootLoc[1])
         if (x < 0 || y < 0 || x > wv.width || y > wv.height) return null
@@ -261,8 +261,10 @@ class CursorController(
     /** İmlecin altındaki görünüme gerçek bir dokunuş gönderir (WebView ya da yerel düğmeler). */
     fun click() {
         // İmleç görünümü kökün iç boşluğu (sistem çubukları) kadar kaymış olabilir
-        val x = view.cx + view.left
-        val y = view.cy + view.top
+        view.getLocationOnScreen(loc)
+        root.getLocationOnScreen(rootLoc)
+        val x = view.cx + (loc[0] - rootLoc[0])
+        val y = view.cy + (loc[1] - rootLoc[1])
         val t = SystemClock.uptimeMillis()
         val downEv = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
         downEv.source = InputDevice.SOURCE_TOUCHSCREEN

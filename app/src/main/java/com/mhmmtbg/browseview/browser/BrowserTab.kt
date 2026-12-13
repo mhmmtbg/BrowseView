@@ -254,6 +254,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
 
         wv.webViewClient = Client()
         wv.webChromeClient = Chrome()
+        // Görünür sekmenin işleyicisi öncelikli; arka plandakiler sistemce düşürülebilir
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         wv.setDownloadListener { dUrl, ua, cd, mime, _ ->
             val kind = MediaDetector.classify(dUrl, mime)
             if (kind != null) {
@@ -517,7 +519,7 @@ object UserAgents {
         }
         val chrome = Regex("Chrome/([\\d.]+)").find(def)?.groupValues?.get(1) ?: "130.0.0.0"
         val effective = if (mode == com.mhmmtbg.browseview.data.UaMode.AUTO) {
-            if (isTv) com.mhmmtbg.browseview.data.UaMode.DESKTOP else com.mhmmtbg.browseview.data.UaMode.MOBILE
+            com.mhmmtbg.browseview.data.UaMode.MOBILE
         } else mode
         return when (effective) {
             com.mhmmtbg.browseview.data.UaMode.DESKTOP ->

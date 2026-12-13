@@ -18,6 +18,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.graphics.PixelFormat
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
@@ -205,8 +207,11 @@ class MainActivity : ComponentActivity(), TabHost {
         }
         root.addView(customContainer, FrameLayout.LayoutParams(MATCH, MATCH))
 
+        // İmleç kendi saydam penceresinde: hareket ettikçe yalnızca o katman çizilir,
+        // altındaki web sayfası her karede yeniden çizilmez (TV'de akıcılık için kritik)
         cursorView = CursorView(this)
-        root.addView(cursorView, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.post { attachCursorWindow() }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCursorWindow() }
         cursor = CursorController(
             root = root,
             view = cursorView,
@@ -663,7 +668,63 @@ class MainActivity : ComponentActivity(), TabHost {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) tabs.onTrimMemory()
     }
 
+    private var cursorLp: WindowManager.LayoutParams? = null
+
+    private fun attachCursorWindow() {
+        if (cursorLp != null || isFinishing || cursorView.parent != null) return
+        val token = window.decorView.windowToken
+        if (token == null) {
+            root.postDelayed({ attachCursorWindow() }, 100)
+            return
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        )
+        lp.token = token
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.title = "BrowseViewCursor"
+        fillCursorRect(lp)
+        try {
+            windowManager.addView(cursorView, lp)
+            cursorLp = lp
+        } catch (e: Exception) {
+            // Pencere eklenemezse eski yönteme dön
+            root.addView(cursorView, FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+    }
+
+    private fun fillCursorRect(lp: WindowManager.LayoutParams) {
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        lp.x = loc[0] + root.paddingLeft
+        lp.y = loc[1] + root.paddingTop
+        lp.width = (root.width - root.paddingLeft - root.paddingRight).coerceAtLeast(1)
+        lp.height = (root.height - root.paddingTop - root.paddingBottom).coerceAtLeast(1)
+    }
+
+    private fun updateCursorWindow() {
+        val lp = cursorLp ?: return
+        val old = intArrayOf(lp.x, lp.y, lp.width, lp.height)
+        fillCursorRect(lp)
+        if (old[0] != lp.x || old[1] != lp.y || old[2] != lp.width || old[3] != lp.height) {
+            try {
+                windowManager.updateViewLayout(cursorView, lp)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     override fun onDestroy() {
+        if (cursorLp != null) {
+            try {
+                windowManager.removeViewImmediate(cursorView)
+            } catch (_: Exception) {
+            }
+            cursorLp = null
+        }
         hideCustomView()
         tabs.destroyAll()
         super.onDestroy()
