@@ -665,7 +665,8 @@ class MainActivity : ComponentActivity(), TabHost {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) tabs.onTrimMemory()
+        // Sistem bellek sıkıntısı bildirdiğinde arka plan sekmelerini hemen uyut
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) tabs.onTrimMemory()
     }
 
     private var cursorLp: WindowManager.LayoutParams? = null

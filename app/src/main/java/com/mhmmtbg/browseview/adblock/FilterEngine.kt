@@ -262,7 +262,7 @@ class FilterEngine {
     companion object {
         private val WS = Regex("\\s+")
         private val HOST_RE = Regex("^[a-z0-9.-]+\\.[a-z0-9-]+$")
-        private const val MAX_GENERIC_OTHER = 4000
+        private const val MAX_GENERIC_OTHER = 40
         private const val GENERIC_OTHER_INJECT = 40
 
         private val SAFE_OPTIONS = setOf(

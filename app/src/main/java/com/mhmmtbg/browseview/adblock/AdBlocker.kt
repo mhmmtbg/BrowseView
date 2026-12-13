@@ -44,7 +44,24 @@ object AdBlocker {
 
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
-        scope.launch { reload() }
+        // Listeleri açılıştan birkaç saniye sonra, düşük öncelikli bir iş parçacığında yükle:
+        // TV'de ilk sayfa ve WebView açılışıyla yarışmasın
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            try {
+                Thread.sleep(3000)
+            } catch (_: InterruptedException) {
+            }
+            reload()
+        }, "adblock-load").start()
+    }
+
+    /** Toplam RAM'i 3.5 GB'tan az ya da sistemce "düşük RAM" sayılan cihaz. */
+    fun isLowMemoryDevice(ctx: Context): Boolean {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        return am.isLowRamDevice || mi.totalMem < 3_500L * 1024 * 1024
     }
 
     private fun filterDir(): File = File(appCtx.filesDir, "filters").apply { mkdirs() }

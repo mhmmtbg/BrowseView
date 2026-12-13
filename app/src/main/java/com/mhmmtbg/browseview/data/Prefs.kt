@@ -56,6 +56,14 @@ object Prefs {
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("browseview", Context.MODE_PRIVATE)
         _state.value = load()
+        // Düşük RAM'li cihazlar (ör. 2.8 GB'lık TV'ler) için bir kereye mahsus hafif ayarlar:
+        // EasyPrivacy (~50 bin izleyici kuralı) kapalı, bellekte en fazla 2 sekme
+        if (!sp.getBoolean("lowRamTuned", false)) {
+            if (com.mhmmtbg.browseview.adblock.AdBlocker.isLowMemoryDevice(ctx)) {
+                update { it.copy(enabledLists = it.enabledLists - "easyprivacy", maxLiveTabs = minOf(it.maxLiveTabs, 2)) }
+            }
+            sp.edit().putBoolean("lowRamTuned", true).apply()
+        }
     }
 
     @Synchronized
