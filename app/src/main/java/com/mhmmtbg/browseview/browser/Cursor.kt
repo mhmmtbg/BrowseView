@@ -78,6 +78,9 @@ class CursorView(ctx: Context) : View(ctx) {
  * Yön tuşlarıyla ivmelenen imleç hareketi, kenarda sayfa kaydırma, tıklama ve
  * tıklanabilir öğeye kenetlenme (snap). Koordinatlar [root] görünümüne göredir.
  */
+private const val HOLD_DELAY_MS = 250L
+private const val RAMP_MS = 1400L
+
 class CursorController(
     private val root: ViewGroup,
     private val view: CursorView,
@@ -166,8 +169,18 @@ class CursorController(
 
     private fun step(nudge: Boolean) {
         val held = SystemClock.uptimeMillis() - holdStart
-        val base = (2.5f + speedLevel * 1.5f) * d
-        val v = if (nudge) 6f * d else min(base + held / 1000f * base * 2.4f, base * 5.5f)
+        // Kısa basış: tek, küçük ve hassas adım. Basılı tutunca 0,25 sn sonra yavaşça başlar
+        // ve kademeli hızlanır; böylece hedefin üstünde durmak kolaylaşır.
+        val tap = when (speedLevel) { 1 -> 4f; 3 -> 9f; else -> 6f } * d
+        val maxV = when (speedLevel) { 1 -> 7f; 3 -> 16f; else -> 11f } * d
+        val v = if (nudge) {
+            tap
+        } else {
+            val t = held - HOLD_DELAY_MS
+            if (t <= 0) return
+            val ramp = (t / RAMP_MS.toFloat()).coerceIn(0f, 1f)
+            (1.2f * d) + (maxV - 1.2f * d) * ramp * ramp
+        }
         var dx = 0f
         var dy = 0f
         if (left) dx -= v
@@ -279,7 +292,7 @@ class CursorController(
     private fun querySnap(snap: Boolean) {
         val wv = webView() ?: run { view.highlight = null; return }
         val p = webPoint(wv) ?: run { view.highlight = null; return }
-        val radius = (if (snap) 28f else 10f) * d
+        val radius = (if (snap) 14f else 8f) * d
         val js = PageScripts.nearestClickable(p.first, p.second, wv.width, radius)
         val ox = view.cx - p.first
         val oy = view.cy - p.second
