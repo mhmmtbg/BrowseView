@@ -140,16 +140,31 @@ object PageScripts {
       var p = document.head || document.documentElement; if (p && styleEl.parentNode !== p) p.appendChild(styleEl);
     } catch (e) {}
   }
+  function collect(el, toks){
+    if (el.id) { var k = '#' + el.id; if (!seen[k]) { seen[k] = 1; toks.push(k); } }
+    var cl = el.classList; if (cl) for (var j = 0; j < cl.length; j++) { var c = '.' + cl[j]; if (!seen[c]) { seen[c] = 1; toks.push(c); } }
+  }
+  function cosmeticNodes(list){
+    if (!cosInit || !list.length) return;
+    var n = N(); if (!n || !n.cosmetic) return;
+    var toks = [], count = 0;
+    try {
+      for (var i = 0; i < list.length && count < 3000; i++) {
+        collect(list[i], toks); count++;
+        var els = list[i].querySelectorAll ? list[i].querySelectorAll('[id],[class]') : [];
+        for (var j = 0; j < els.length && count < 3000; j++) { collect(els[j], toks); count++; }
+      }
+    } catch (e) {}
+    if (!toks.length) return;
+    var css = ''; try { css = n.cosmetic(location.hostname, JSON.stringify(toks), 0); } catch (e) {}
+    addCss(css);
+  }
   function cosmetic(){
     var n = N(); if (!n || !n.cosmetic) return;
     var toks = [];
     try {
       var els = document.querySelectorAll('[id],[class]');
-      for (var i = 0; i < els.length && i < 6000; i++) {
-        var el = els[i];
-        if (el.id) { var k = '#' + el.id; if (!seen[k]) { seen[k] = 1; toks.push(k); } }
-        var cl = el.classList; if (cl) for (var j = 0; j < cl.length; j++) { var c = '.' + cl[j]; if (!seen[c]) { seen[c] = 1; toks.push(c); } }
-      }
+      for (var i = 0; i < els.length && i < 6000; i++) collect(els[i], toks);
     } catch (e) {}
     if (!toks.length && cosInit) return;
     var css = '';
@@ -157,11 +172,28 @@ object PageScripts {
     cosInit = true;
     addCss(css);
   }
-  var pending = false;
-  function schedule(){ if (pending) return; pending = true; setTimeout(function(){ pending = false; scan(); cosmetic(); }, 400); }
+  var pending = false; var added = [];
+  // Yalnızca yeni eklenen düğümleri işle; tüm sayfayı her değişimde taramak zayıf cihazlarda yavaşlatır
+  function schedule(muts){
+    try {
+      for (var i = 0; i < muts.length && added.length < 400; i++) {
+        var m = muts[i];
+        if (m.type === 'attributes') { if (m.target && (m.target.tagName === 'VIDEO' || m.target.tagName === 'SOURCE')) scanEl(m.target); continue; }
+        for (var j = 0; j < m.addedNodes.length; j++) { var nd = m.addedNodes[j]; if (nd.nodeType === 1) added.push(nd); }
+      }
+    } catch (e) {}
+    if (pending) return; pending = true;
+    setTimeout(function(){
+      pending = false; var list = added; added = [];
+      var hasMedia = false;
+      for (var i = 0; i < list.length; i++) { var t = list[i].tagName; if (t === 'VIDEO' || t === 'SOURCE' || t === 'IFRAME' || (list[i].querySelector && list[i].querySelector('video'))) { hasMedia = true; break; } }
+      if (hasMedia) scan();
+      cosmeticNodes(list);
+    }, 500);
+  }
   function start(){
     scan(); cosmetic();
-    try { new MutationObserver(schedule).observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'class', 'id']}); } catch (e) {}
+    try { new MutationObserver(schedule).observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['src']}); } catch (e) {}
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
@@ -186,15 +218,19 @@ object PageScripts {
     fun nearestClickable(xPx: Float, yPx: Float, viewWidthPx: Int, radiusPx: Float): String = """
 (function(X,Y,VW,R){
   var k = window.innerWidth / VW; var x = X * k, y = Y * k, r = R * k;
-  var sel = 'a[href],button,input,select,textarea,summary,label[for],[role=button],[role=link],[role=tab],[role=menuitem],[onclick],[tabindex]:not([tabindex="-1"]),video';
-  var els = document.querySelectorAll(sel); var best = null, bd = 1e9;
-  for (var i = 0; i < els.length; i++) {
-    var b = els[i].getBoundingClientRect();
-    if (b.width < 4 || b.height < 4) continue;
-    if (b.bottom < y - r || b.top > y + r || b.right < x - r || b.left > x + r) continue;
+  var SEL = 'a[href],button,input,select,textarea,summary,label[for],[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[onclick],[tabindex]:not([tabindex="-1"]),video';
+  // Tüm DOM yerine imlecin çevresindeki birkaç noktayı örnekle (zayıf TV'lerde hızlı)
+  var pts = [[0,0]]; var steps = r > 12 * k ? [0.5, 1] : [1];
+  for (var s = 0; s < steps.length; s++) { var d = r * steps[s];
+    pts.push([d,0],[-d,0],[0,d],[0,-d],[d*0.7,d*0.7],[-d*0.7,d*0.7],[d*0.7,-d*0.7],[-d*0.7,-d*0.7]); }
+  var best = null, bd = 1e9, seen = [];
+  for (var i = 0; i < pts.length; i++) {
+    var e = document.elementFromPoint(x + pts[i][0], y + pts[i][1]); if (!e || !e.closest) continue;
+    var c = e.closest(SEL); if (!c || seen.indexOf(c) >= 0) continue; seen.push(c);
+    var b = c.getBoundingClientRect(); if (b.width < 4 || b.height < 4) continue;
     var dx = Math.max(b.left - x, 0, x - b.right), dy = Math.max(b.top - y, 0, y - b.bottom);
-    var d = Math.sqrt(dx * dx + dy * dy);
-    if (d < bd || (d === 0 && bd === 0 && b.width * b.height < best.width * best.height)) { bd = d; best = b; }
+    var dd = Math.sqrt(dx * dx + dy * dy);
+    if (dd < bd) { bd = dd; best = b; }
   }
   if (!best || bd > r) return '';
   return JSON.stringify({l: best.left / k, t: best.top / k, w: best.width / k, h: best.height / k, d: bd / k});

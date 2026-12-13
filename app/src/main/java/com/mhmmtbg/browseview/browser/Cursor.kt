@@ -83,6 +83,7 @@ class CursorController(
     private val view: CursorView,
     private val webView: () -> WebView?,
     private val onTopEdge: () -> Unit,
+    private val onMoved: (Float) -> Unit = {},
 ) {
     private val d = root.resources.displayMetrics.density
     private var left = false
@@ -92,6 +93,8 @@ class CursorController(
     private var holdStart = 0L
     private var running = false
     private var lastHoverQuery = 0L
+    private var lastHover = 0L
+    private var topEdgeSince = 0L
     private var lastJsScroll = 0L
     private var jsScrollAccX = 0
     private var jsScrollAccY = 0
@@ -144,6 +147,7 @@ class CursorController(
         }
         if (!anyPressed()) {
             running = false
+            topEdgeSince = 0L
             querySnap(snap = true)
         }
         return true
@@ -187,10 +191,15 @@ class CursorController(
         if (ny < edge) { if (dy < 0) scrollY = -(v * 1.8f).toInt(); ny = edge }
         if (ny > h - edge) { if (dy > 0) scrollY = (v * 1.8f).toInt(); ny = h - edge }
         view.moveTo(nx, ny)
+        onMoved(ny)
         if (scrollX != 0 || scrollY != 0) scrollWeb(scrollX, scrollY)
-        hover()
         val now = SystemClock.uptimeMillis()
-        if (now - lastHoverQuery > 160) {
+        // Zayıf TV işlemcileri için seyrek: üzerine gelme olayı ~16/sn, vurgu sorgusu ~4/sn
+        if (now - lastHover > 60) {
+            lastHover = now
+            hover()
+        }
+        if (now - lastHoverQuery > 250) {
             lastHoverQuery = now
             querySnap(snap = false)
         }
@@ -210,8 +219,15 @@ class CursorController(
     private fun scrollWeb(dx: Int, dy: Int) {
         val wv = webView() ?: return
         if (dy < 0 && !wv.canScrollVertically(-1)) {
-            // Sayfanın en üstünde yukarı: önce iç kaydırıcıyı dene, yine de araç çubuğunu aç
-            onTopEdge()
+            // Sayfanın en üstünde yukarıya bir süre basılı tutulursa araç çubuğunu göster (bir kez)
+            val now = SystemClock.uptimeMillis()
+            if (topEdgeSince == 0L) topEdgeSince = now
+            if (now - topEdgeSince > 250) {
+                topEdgeSince = Long.MAX_VALUE / 2
+                onTopEdge()
+            }
+        } else if (dy > 0) {
+            topEdgeSince = 0L
         }
         val canNative = (dy != 0 && wv.canScrollVertically(sign(dy.toFloat()).toInt())) ||
             (dx != 0 && wv.canScrollHorizontally(sign(dx.toFloat()).toInt()))

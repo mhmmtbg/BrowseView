@@ -131,7 +131,10 @@ fun AddressEntry(act: MainActivity) {
             runCatching { BrowserDb.suggest(query) }.getOrDefault(emptyList())
         }
     }
-    val go = { act.navigate(field.text) }
+    val go = {
+        keyboard?.hide()
+        act.navigateDeferred(field.text)
+    }
     val tab = act.currentTab
 
     Panel("Ara veya adres girin", act) {

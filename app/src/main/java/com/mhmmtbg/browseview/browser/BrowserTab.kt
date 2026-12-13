@@ -120,6 +120,9 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         url = u
         showingHome = false
         pageHost = FilterEngine.hostOf(u)
+        // Sayfa yanıt vermeden önce de yükleme göstergesi hemen görünsün
+        loading = true
+        progress = 5
         ensureWebView().loadUrl(u)
     }
 

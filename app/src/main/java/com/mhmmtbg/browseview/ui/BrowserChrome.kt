@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,7 +104,7 @@ private fun BarInner(act: MainActivity) {
     val prefs by com.mhmmtbg.browseview.data.Prefs.state.collectAsState()
     val adActive = prefs.adBlock && !AdBlocker.isWhitelisted(pageHost)
 
-    BoxWithConstraints(Modifier.fillMaxWidth().background(C.bg)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().background(C.bg).onFocusChanged { act.barHasFocus = it.hasFocus }) {
         val compact = maxWidth < 600.dp
         val btn = if (compact) 40.dp else 44.dp
         Column {
@@ -258,6 +259,7 @@ private fun OverlayInner(act: MainActivity) {
             Overlay.VIDEOS -> VideosPanel(act)
             Overlay.EXIT -> ExitDialog(act)
             Overlay.DIAL_EDIT -> DialEditor(act)
+            Overlay.CRASH -> CrashDialog(act)
         }
     }
 }
@@ -459,6 +461,56 @@ fun ExitDialog(act: MainActivity) {
                 TextBtn("Hayır", { act.overlay = Overlay.NONE }, autoFocus = true)
                 TextBtn("Çıkış", { act.finish() }, primary = true)
             }
+        }
+    }
+}
+
+/** Sayfa yüklenirken üstte ince çubuk + TV'de "Yükleniyor" etiketi (araç çubuğu gizliyken). */
+@Composable
+fun LoadingIndicator(act: MainActivity) {
+    AppTheme { LoadingInner(act) }
+}
+
+@Composable
+private fun LoadingInner(act: MainActivity) {
+    run {
+        val tab = act.currentTab ?: return
+        val barShown = !act.isTv || act.barVisible
+        if (!tab.loading || tab.showingHome || act.overlay != Overlay.NONE || barShown) return
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().height(4.dp).background(C.surface)) {
+                Box(Modifier.fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f).fillMaxHeight().background(C.accent))
+            }
+            Box(
+                Modifier.padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(C.surface)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text("Yükleniyor… %${tab.progress}", color = C.text, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun CrashDialog(act: MainActivity) {
+    val report = act.crashReport ?: ""
+    Box(Modifier.fillMaxSize().background(C.bg).blockTouches().padding(16.dp)) {
+        Column {
+            Text("Uygulama son açılışta beklenmedik şekilde kapandı", color = C.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Bu ekranın fotoğrafını paylaşırsanız sorunu bulmak kolaylaşır.",
+                color = C.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+            )
+            TextBtn("Kapat", {
+                com.mhmmtbg.browseview.CrashLog.clear(act)
+                act.crashReport = null
+                act.overlay = Overlay.NONE
+            }, primary = true, autoFocus = true)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                report.take(4000), color = C.sub, fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            )
         }
     }
 }

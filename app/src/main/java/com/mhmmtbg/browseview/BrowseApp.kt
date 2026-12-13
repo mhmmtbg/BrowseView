@@ -9,6 +9,7 @@ import com.mhmmtbg.browseview.data.Prefs
 class BrowseApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         Prefs.init(this)
         BrowserDb.init(this)
         AdBlocker.init(this)

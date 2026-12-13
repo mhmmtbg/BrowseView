@@ -51,6 +51,7 @@ import com.mhmmtbg.browseview.data.SpeedDial
 import com.mhmmtbg.browseview.data.VideoMode
 import com.mhmmtbg.browseview.player.PlayerActivity
 import com.mhmmtbg.browseview.ui.BarContent
+import com.mhmmtbg.browseview.ui.LoadingIndicator
 import com.mhmmtbg.browseview.ui.OverlayContent
 import com.mhmmtbg.browseview.ui.VideoChip
 import com.mhmmtbg.browseview.video.MediaCandidate
@@ -58,7 +59,7 @@ import com.mhmmtbg.browseview.video.PageScripts
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-enum class Overlay { NONE, ADDRESS, TABS, SETTINGS, VIDEOS, EXIT, DIAL_EDIT }
+enum class Overlay { NONE, ADDRESS, TABS, SETTINGS, VIDEOS, EXIT, DIAL_EDIT, CRASH }
 
 class MainActivity : ComponentActivity(), TabHost {
 
@@ -70,6 +71,9 @@ class MainActivity : ComponentActivity(), TabHost {
     var overlay by mutableStateOf(Overlay.NONE)
     var barVisible by mutableStateOf(false)
     var barFocusTick by mutableIntStateOf(0)
+    /** Araç çubuğunda (Compose) odaklı bir öğe var mı — onFocusChanged ile güncellenir. */
+    var barHasFocus by mutableStateOf(false)
+    var crashReport by mutableStateOf<String?>(null)
     var addressText by mutableStateOf("")
     var editingDial by mutableStateOf<SpeedDial?>(null)
     var cursorOn by mutableStateOf(false)
@@ -110,6 +114,11 @@ class MainActivity : ComponentActivity(), TabHost {
         tvMode = detectTv()
         buildViews()
         tabs = TabManager(this, webContainer)
+
+        CrashLog.read(this)?.let {
+            crashReport = it
+            overlay = Overlay.CRASH
+        }
 
         val startUrl = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
         tabs.newTab(startUrl, false)
@@ -170,6 +179,14 @@ class MainActivity : ComponentActivity(), TabHost {
         // Boyut değişince (ör. sayı rozeti) kayıtlı konumu ekrana sığdırarak yeniden uygula
         chipView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyChipPosition() }
 
+        // Yükleme göstergesi: araç çubuğu gizliyken de görünür
+        val progressView = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { LoadingIndicator(this@MainActivity) }
+            isFocusable = false
+        }
+        root.addView(progressView, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+
         barView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent { BarContent(this@MainActivity) }
@@ -194,7 +211,12 @@ class MainActivity : ComponentActivity(), TabHost {
             root = root,
             view = cursorView,
             webView = { if (overlayNeeded) null else currentTab?.webView },
-            onTopEdge = { if (!barVisible || !isTv) showBar(focus = true) },
+            // TV: üst kenarda çubuk açılır ama odak imleçte kalır; çubuğa imleçle tıklanır
+            onTopEdge = { if (isTv && !barVisible) showBar(focus = false) },
+            onMoved = { y ->
+                // İmleç çubuğun altına inince çubuğu kendiliğinden gizle
+                if (isTv && barVisible && !barHasFocus && y > dp(56 + 40)) barVisible = false
+            },
         )
         cursor.enabled = false
 
@@ -223,6 +245,11 @@ class MainActivity : ComponentActivity(), TabHost {
         tabs.attachCurrent()
         overlay = Overlay.NONE
         if (isTv) barVisible = false
+    }
+
+    /** Klavye/metin alanı kapanırken çakışma olmasın diye gezinmeyi bir sonraki kareye ertele. */
+    fun navigateDeferred(input: String) {
+        root.post { navigate(input) }
     }
 
     fun openAddress(prefill: String? = null) {
@@ -278,6 +305,8 @@ class MainActivity : ComponentActivity(), TabHost {
 
     fun hideBar() {
         if (isTv) barVisible = false
+        barHasFocus = false
+        barView.clearFocus()
         currentTab?.webView?.requestFocus()
     }
 
@@ -546,7 +575,7 @@ class MainActivity : ComponentActivity(), TabHost {
         }
 
         if (customView == null && !overlayNeeded) {
-            val barFocused = barView.hasFocus()
+            val barFocused = barHasFocus && (barVisible || !isTv)
             if (barFocused) {
                 if (down && code == KeyEvent.KEYCODE_DPAD_DOWN) {
                     hideBar()
@@ -581,7 +610,7 @@ class MainActivity : ComponentActivity(), TabHost {
             hideBar()
             return
         }
-        if (!isTv && barView.hasFocus()) {
+        if (!isTv && barHasFocus) {
             hideBar()
             return
         }
