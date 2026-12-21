@@ -51,6 +51,73 @@ class PlayerActivity : ComponentActivity() {
     var errorText by mutableStateOf<String?>(null)
     var tracksVersion by mutableIntStateOf(0)
     var title by mutableStateOf("")
+    var inPip by mutableStateOf(false)
+        private set
+    val isTv: Boolean by lazy {
+        val um = getSystemService(Context.UI_MODE_SERVICE) as android.app.UiModeManager
+        um.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
+
+    // ---- Jestler: parlaklık (yalnızca bu pencere) ve medya sesi ----
+    fun currentBrightness(): Float {
+        val b = window.attributes.screenBrightness
+        if (b >= 0f) return b
+        return try {
+            android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f
+        } catch (_: Exception) {
+            0.5f
+        }
+    }
+
+    fun setBrightness(v: Float) {
+        val lp = window.attributes
+        lp.screenBrightness = v.coerceIn(0.01f, 1f)
+        window.attributes = lp
+    }
+
+    private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
+
+    fun currentVolume(): Float {
+        val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        return audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+    }
+
+    fun setVolume(v: Float) {
+        val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (v * max).toInt().coerceIn(0, max), 0)
+    }
+
+    // ---- Resim içinde resim (telefon/tablet) ----
+    private fun canPip(): Boolean =
+        !isTv && com.mhmmtbg.browseview.data.Prefs.current.pip &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val f = player?.videoFormat
+        val w = f?.width?.takeIf { it > 0 } ?: 16
+        val h = f?.height?.takeIf { it > 0 } ?: 9
+        // Android 1:2.39 ile 2.39:1 arasını kabul eder
+        val ratio = (w.toFloat() / h).coerceIn(0.42f, 2.39f)
+        return android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational((ratio * 1000).toInt(), 1000))
+            .build()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (canPip() && player?.isPlaying == true) {
+            try {
+                enterPictureInPictureMode(pipParams())
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+    }
 
     private var mediaItem: MediaItem? = null
 

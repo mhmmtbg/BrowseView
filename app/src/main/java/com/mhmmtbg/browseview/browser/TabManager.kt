@@ -36,6 +36,7 @@ class TabManager(private val host: TabHost, private val container: FrameLayout) 
         if (prev != null && prev !== t) {
             prev.captureThumbnail()
             prev.onPause()
+            prev.lastActive = System.currentTimeMillis()
         }
         current = t
         t.lastActive = System.currentTimeMillis()
@@ -95,6 +96,12 @@ class TabManager(private val host: TabHost, private val container: FrameLayout) 
             t.hibernate()
             excess--
         }
+    }
+
+    /** 5 dakikadan uzun süredir arka planda bekleyen sekmeleri uyutur (durum kaydedilir, WebView boşaltılır). */
+    fun suspendIdleTabs(idleMs: Long = 5 * 60 * 1000L) {
+        val now = System.currentTimeMillis()
+        tabs.filter { it !== current && it.webView != null && now - it.lastActive > idleMs }.forEach { it.hibernate() }
     }
 
     fun onTrimMemory() {

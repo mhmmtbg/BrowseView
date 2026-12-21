@@ -53,6 +53,15 @@ object AdBlocker {
             } catch (_: InterruptedException) {
             }
             reload()
+            // Arka plan servisi yok: listeler eksikse ya da 7 günden eskiyse uygulama açıkken güncellenir
+            val age = System.currentTimeMillis() - Prefs.current.lastFilterUpdate
+            if (!hasDownloadedLists() || age > 7L * 24 * 3600 * 1000) {
+                try {
+                    Thread.sleep(15_000)
+                } catch (_: InterruptedException) {
+                }
+                updateListsAsync()
+            }
         }, "adblock-load").start()
     }
 

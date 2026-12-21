@@ -63,16 +63,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val scheme = darkColorScheme(
-    primary = C.accent,
-    background = C.bg,
-    surface = C.surface,
-    onSurface = C.text,
-    onBackground = C.text,
-)
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
+    val scheme = if (C.light) {
+        androidx.compose.material3.lightColorScheme(primary = C.accent, background = C.bg, surface = C.surface, onSurface = C.text, onBackground = C.text)
+    } else {
+        darkColorScheme(primary = C.accent, background = C.bg, surface = C.surface, onSurface = C.text, onBackground = C.text)
+    }
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
@@ -108,6 +106,8 @@ private fun BarInner(act: MainActivity) {
         val compact = maxWidth < 600.dp
         val btn = if (compact) 40.dp else 44.dp
         Column {
+            // Telefonda çubuk altta: yükleme çizgisi çubuğun üst kenarında
+            if (!act.isTv) LoadLine(tab)
             Row(
                 Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -166,12 +166,17 @@ private fun BarInner(act: MainActivity) {
                 IconBtn(Ico.Tabs, "Sekmeler", { act.openTabs() }, badge = act.tabs.tabs.size.toString(), size = btn)
                 IconBtn(Ico.Settings, "Ayarlar", { act.overlay = Overlay.SETTINGS }, size = btn)
             }
-            // İnce yükleme çizgisi
-            Box(Modifier.fillMaxWidth().height(2.dp)) {
-                if (tab.loading) {
-                    Box(Modifier.fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f).fillMaxHeight().background(C.accent))
-                }
-            }
+            if (act.isTv) LoadLine(tab)
+        }
+    }
+}
+
+/** İnce yükleme çizgisi. */
+@Composable
+private fun LoadLine(tab: com.mhmmtbg.browseview.browser.BrowserTab) {
+    Box(Modifier.fillMaxWidth().height(2.dp)) {
+        if (tab.loading) {
+            Box(Modifier.fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f).fillMaxHeight().background(C.accent))
         }
     }
 }
@@ -473,11 +478,12 @@ fun LoadingIndicator(act: MainActivity) {
 
 @Composable
 private fun LoadingInner(act: MainActivity) {
-    run {
-        val tab = act.currentTab ?: return
-        val barShown = !act.isTv || act.barVisible
-        if (!tab.loading || tab.showingHome || act.overlay != Overlay.NONE || barShown) return
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    val tab = act.currentTab
+    val showLoading = tab != null && tab.loading && !tab.showingHome && act.overlay == Overlay.NONE && act.isTv && !act.barVisible
+    val notice = act.blockedNotice?.takeIf { act.overlay == Overlay.NONE }
+    if (!showLoading && notice == null) return
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (showLoading && tab != null) {
             Box(Modifier.fillMaxWidth().height(4.dp).background(C.surface)) {
                 Box(Modifier.fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f).fillMaxHeight().background(C.accent))
             }
@@ -486,6 +492,32 @@ private fun LoadingInner(act: MainActivity) {
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text("Yükleniyor… %${tab.progress}", color = C.text, fontSize = 13.sp)
+            }
+        }
+        if (notice != null) {
+            Row(
+                Modifier.padding(top = 10.dp, start = 12.dp, end = 12.dp).clip(RoundedCornerShape(14.dp)).background(C.surface)
+                    .border(1.dp, C.line, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Ico.ShieldCheck, null, tint = C.ok, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(
+                        if (notice.popup) "Açılır pencere engellendi" else "Yönlendirme durduruldu",
+                        color = C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                    if (notice.url.isNotEmpty()) {
+                        Text(UrlUtil.display(notice.url), color = C.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (notice.url.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    FocusBox(onClick = { act.openBlocked(notice) }, bg = Color.Transparent) {
+                        Text("Yine de aç", color = C.accent, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                    }
+                }
+                IconBtn(Ico.Close, "Kapat", { act.blockedNotice = null }, size = 36.dp)
             }
         }
     }

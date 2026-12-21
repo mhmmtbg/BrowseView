@@ -47,6 +47,16 @@ object PageScripts {
       for (var i = 0; i < ss.length; i++) post(ss[i].src, ss[i].type, el.duration);
     } catch (e) {}
   }
+  // Sayfada video başlatıldı: kısa reklam/önizleme videoları ve sessiz arka plan videoları sayılmaz
+  var lastPlay = 0;
+  function played(v){
+    try {
+      if (v.muted && v.autoplay) return;
+      var d = v.duration; if (d && isFinite(d) && d < 20) return;
+      var now = Date.now(); if (now - lastPlay < 3000) return; lastPlay = now;
+      setTimeout(function(){ var n = N(); if (n && n.onPlay) n.onPlay(); }, 700);
+    } catch (e) {}
+  }
   function scanPlayers(){
     try {
       if (typeof window.jwplayer === 'function') {
@@ -74,7 +84,7 @@ object PageScripts {
   }
   try {
     var oPlay = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function(){ try { if (this.tagName === 'VIDEO') { scanEl(this); scanPlayers(); } } catch (e) {} return oPlay.apply(this, arguments); };
+    HTMLMediaElement.prototype.play = function(){ try { if (this.tagName === 'VIDEO') { scanEl(this); scanPlayers(); played(this); } } catch (e) {} return oPlay.apply(this, arguments); };
   } catch (e) {}
   var MRE = /\.(m3u8|mpd)(\?|#|&|$)/i;
   try {
@@ -129,7 +139,7 @@ object PageScripts {
     }
   } catch (e) {}
   document.addEventListener('loadedmetadata', function(e){ var t = e.target; if (t && t.tagName === 'VIDEO') { scanEl(t); scanPlayers(); } }, true);
-  document.addEventListener('play', function(e){ var t = e.target; if (t && t.tagName === 'VIDEO') { scanEl(t); scanPlayers(); } }, true);
+  document.addEventListener('play', function(e){ var t = e.target; if (t && t.tagName === 'VIDEO') { scanEl(t); scanPlayers(); played(t); } }, true);
 
   // ---- Kozmetik filtreleme ----
   var seen = {}; var cosInit = false; var styleEl = null;

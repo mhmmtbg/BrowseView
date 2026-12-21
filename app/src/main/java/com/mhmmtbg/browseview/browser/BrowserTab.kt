@@ -53,6 +53,12 @@ interface TabHost {
     fun hideCustomView()
     fun onDownload(tab: BrowserTab, url: String, userAgent: String, contentDisposition: String?, mimeType: String?)
     fun onExternalIntent(intent: Intent): Boolean
+    /** Kullanıcı etkileşimi olmadan yapılan yönlendirme ya da açılır pencere durduruldu. */
+    fun onNavigationBlocked(tab: BrowserTab, url: String, popup: Boolean)
+    /** Sayfadaki bir video oynatılmaya başladı (otomatik mod için). */
+    fun onPagePlay(tab: BrowserTab)
+    /** Sayfa kaydırıldı (telefonda adres çubuğunu gizleyip göstermek için). */
+    fun onPageScrolled(tab: BrowserTab, dy: Int, y: Int)
 }
 
 /**
@@ -84,6 +90,11 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     @Volatile private var pageTitle: String = ""
     private val visitedHosts = HashSet<String>()
     private var docStartScript = false
+    /** Sayfa ilk kez yüklendi mi (sonraki betik yönlendirmeleri şüphelidir). */
+    @Volatile private var pageLoaded = false
+
+    /** Gerçekten bir web sayfası gösteriliyor mu (yalnızca boş/ana ekran değil). */
+    val hasPage: Boolean get() = webView != null || isHibernated
 
     /** Tanılama için son ağ istekleri (en yeni başta). */
     private val netLog = ArrayDeque<NetEntry>()
@@ -142,12 +153,22 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         if (incognito) clearIncognitoData()
     }
 
+    /** Bellek sızıntısı olmaması için WebView'ı tam sırasıyla söker. */
     private fun destroyWebView() {
         val wv = webView ?: return
         webView = null
-        (wv.parent as? ViewGroup)?.removeView(wv)
-        wv.stopLoading()
-        wv.webChromeClient = null
+        try {
+            wv.stopLoading()
+            wv.onPause()
+            wv.loadUrl("about:blank")
+            wv.clearHistory()
+            wv.removeAllViews()
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.webChromeClient = null
+            wv.setDownloadListener(null)
+            wv.removeJavascriptInterface(PageScripts.BRIDGE)
+        } catch (_: Throwable) {
+        }
         wv.destroy()
     }
 
@@ -196,6 +217,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     }
 
     private fun addMedia(c: MediaCandidate) {
+        if (Prefs.current.videoMode == com.mhmmtbg.browseview.data.VideoMode.OFF) return
         if (media.any { it.url == c.url }) return
         if (MediaDetector.isLikelyAd(c.url, c.durationSec)) return
         if (AdBlocker.shouldBlock(c.url, pageHost)) return
@@ -252,6 +274,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             }
         }
 
+        wv.setOnScrollChangeListener { _, _, y, _, oldY -> host.onPageScrolled(this, y - oldY, y) }
         wv.webViewClient = Client()
         wv.webChromeClient = Chrome()
         // Görünür sekmenin işleyicisi öncelikli; arka plandakiler sistemce düşürülebilir
@@ -293,6 +316,11 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         }
 
         @JavascriptInterface
+        fun onPlay() {
+            main.post { host.onPagePlay(this@BrowserTab) }
+        }
+
+        @JavascriptInterface
         fun cosmetic(hostName: String, tokensJson: String, base: Int): String {
             return try {
                 val arr = JSONArray(tokensJson)
@@ -313,7 +341,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             if (!request.isForMainFrame && AdBlocker.shouldBlock(u, ph)) {
                 main.post { blockedCount++ }
                 log(NetEntry(u, NetEntry.BLOCKED))
-                return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                // 204 Boş içerik: hiçbir veri indirilmez
+                return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
             if (!request.isForMainFrame) {
                 val h = request.requestHeaders ?: emptyMap()
@@ -359,12 +388,18 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
                         host.onPlayDirect(this@BrowserTab, MediaCandidate(u, kind, pageUrl, pageTitle, pageUrl.ifEmpty { null }, MediaDetector.originOf(pageUrl)))
                         return true
                     }
-                    // Kullanıcı etkileşimi olmadan reklam alanına yönlendirme -> engelle
-                    if (!request.hasGesture() && pageHost != null &&
-                        AdBlocker.shouldBlock(u, pageHost)
-                    ) {
-                        blockedCount++
-                        return true
+                    // Kullanıcı etkileşimi olmadan reklam alanına ya da (sayfa yüklendikten sonra)
+                    // başka bir alan adına zorla yönlendirme -> durdur ve kullanıcıya bildir
+                    val ph = pageHost
+                    if (!request.hasGesture() && ph != null && AdBlocker.isActiveFor(ph)) {
+                        val target = FilterEngine.hostOf(u)
+                        val crossSite = target != null && FilterEngine.baseDomain(target) != FilterEngine.baseDomain(ph)
+                        val scripted = !request.isRedirect && pageLoaded
+                        if (AdBlocker.shouldBlock(u, ph) || (crossSite && scripted && Prefs.current.blockPopups)) {
+                            blockedCount++
+                            host.onNavigationBlocked(this@BrowserTab, u, popup = false)
+                            return true
+                        }
                     }
                 }
                 return false
@@ -401,12 +436,14 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             pageHost = newHost
             newHost?.let { visitedHosts.add(it) }
             loading = true
+            pageLoaded = false
             showingHome = false
             updateNav(view)
         }
 
         override fun onPageFinished(view: WebView, u: String) {
             loading = false
+            if (!u.startsWith("about:")) pageLoaded = true
             url = u
             pageUrl = u
             title = view.title ?: title
@@ -446,6 +483,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (!isUserGesture && Prefs.current.blockPopups) {
                 blockedCount++
+                host.onNavigationBlocked(this@BrowserTab, "", popup = true)
                 return false
             }
             val temp = WebView(view.context)

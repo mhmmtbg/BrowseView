@@ -2,6 +2,12 @@ package com.mhmmtbg.browseview.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,6 +73,7 @@ import com.mhmmtbg.browseview.data.CursorMode
 import com.mhmmtbg.browseview.data.HistoryEntry
 import com.mhmmtbg.browseview.data.Prefs
 import com.mhmmtbg.browseview.data.SearchEngine
+import com.mhmmtbg.browseview.data.ThemeMode
 import com.mhmmtbg.browseview.data.UaMode
 import com.mhmmtbg.browseview.data.VideoMode
 import kotlinx.coroutines.Dispatchers
@@ -189,12 +196,76 @@ fun AddressEntry(act: MainActivity) {
 
 @Composable
 fun TabSwitcher(act: MainActivity) {
+    if (act.isTv) TabDrawer(act) else TabGrid(act)
+}
+
+/** TV: ekranın sağından açılan kompakt sekme listesi. */
+@Composable
+private fun TabDrawer(act: MainActivity) {
     val list = act.tabs.tabs
     val currentFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(80)
         runCatching { currentFocus.requestFocus() }
     }
+    Box(Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches()) {
+        Column(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(400.dp).background(C.bg)
+                .border(1.dp, C.line).padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ico.Tabs, null, tint = C.text, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Sekmeler (${list.size})", color = C.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                IconBtn(Ico.Close, "Kapat", { act.overlay = Overlay.NONE })
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconBtn(Ico.Plus, "Yeni sekme", { act.newTab(false) }, bg = C.surface)
+                IconBtn(Ico.Mask, "Gizli sekme", { act.newTab(true) }, bg = C.surface, tint = C.incognito)
+                IconBtn(Ico.Trash, "Tümünü kapat", { act.tabs.closeAll(); act.overlay = Overlay.NONE }, bg = C.surface, tint = C.danger)
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(list, key = { it.id }) { t ->
+                    val isCurrent = t === act.currentTab
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FocusBox(
+                            onClick = { act.selectTab(t) },
+                            modifier = Modifier.weight(1f).height(56.dp),
+                            bg = if (isCurrent) C.accentDim else C.surface,
+                            requester = if (isCurrent) currentFocus else null,
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (t.showingHome && t.url.isEmpty()) {
+                                    Icon(Ico.Home, null, tint = C.sub, modifier = Modifier.size(22.dp))
+                                } else {
+                                    SiteIcon(t.url, 26.dp)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    tabTitle(t), color = C.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (t.incognito) Icon(Ico.Mask, null, tint = C.incognito, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        IconBtn(Ico.Close, "Sekmeyi kapat", { act.tabs.close(t) }, size = 44.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun tabTitle(t: com.mhmmtbg.browseview.browser.BrowserTab): String =
+    if (t.showingHome && t.url.isEmpty()) "Yeni sekme" else t.title.ifBlank { UrlUtil.display(t.url) }
+
+/** Telefon/tablet: kart ızgarası; kartı yana kaydırarak kapat. */
+@Composable
+private fun TabGrid(act: MainActivity) {
+    val list = act.tabs.tabs
     Panel("Sekmeler (${list.size})", act, actions = {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextBtn("Yeni", { act.newTab(false) }, icon = Ico.Plus)
@@ -202,56 +273,72 @@ fun TabSwitcher(act: MainActivity) {
             TextBtn("Tümünü Kapat", { act.tabs.closeAll(); act.overlay = Overlay.NONE }, icon = Ico.Trash, danger = true)
         }
     }) {
+        Text("Kapatmak için kartı yana kaydırın", color = C.sub, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(210.dp),
+            columns = GridCells.Adaptive(160.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            items(list, key = { it.id }) { t ->
-                val isCurrent = t === act.currentTab
-                Column {
-                    FocusBox(
-                        onClick = { act.selectTab(t) },
-                        modifier = Modifier.fillMaxWidth().height(130.dp),
-                        bg = C.surface,
-                        requester = if (isCurrent) currentFocus else null,
-                    ) {
-                        val thumb = t.thumbnail
-                        if (thumb != null && !t.showingHome) {
-                            Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-                        } else {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (t.showingHome) {
-                                    Icon(Ico.Home, null, tint = C.sub, modifier = Modifier.size(32.dp))
-                                } else {
-                                    SiteIcon(t.url, 40.dp)
-                                }
-                            }
-                        }
-                        if (isCurrent) {
-                            Box(
-                                Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
-                                    .background(C.accent).padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) { Text("Açık", color = Color.White, fontSize = 11.sp) }
-                        }
-                        if (t.incognito) {
-                            Box(
-                                Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp))
-                                    .background(C.incognito).padding(4.dp),
-                            ) { Icon(Ico.Mask, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (t.showingHome && t.url.isEmpty()) "Yeni sekme" else t.title.ifBlank { UrlUtil.display(t.url) },
-                            color = C.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(start = 4.dp),
-                        )
-                        IconBtn(Ico.Close, "Sekmeyi kapat", { act.tabs.close(t) }, size = 38.dp)
-                    }
+            items(list, key = { it.id }) { t -> SwipeTabCard(act, t) }
+        }
+    }
+}
+
+@Composable
+private fun SwipeTabCard(act: MainActivity, t: com.mhmmtbg.browseview.browser.BrowserTab) {
+    val isCurrent = t === act.currentTab
+    var offset by remember { mutableStateOf(0f) }
+    var width by remember { mutableStateOf(1) }
+    val fade = (1f - kotlin.math.abs(offset) / width.coerceAtLeast(1)).coerceIn(0.2f, 1f)
+    Column(
+        Modifier
+            .onSizeChanged { width = it.width }
+            .graphicsLayer { translationX = offset; alpha = fade }
+            .pointerInput(t.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (kotlin.math.abs(offset) > width * 0.35f) act.tabs.close(t) else offset = 0f
+                    },
+                    onDragCancel = { offset = 0f },
+                ) { change, drag ->
+                    change.consume()
+                    offset += drag
                 }
+            },
+    ) {
+        FocusBox(
+            onClick = { act.selectTab(t) },
+            modifier = Modifier.fillMaxWidth().height(150.dp),
+            bg = C.surface,
+        ) {
+            val thumb = t.thumbnail
+            if (thumb != null && !t.showingHome) {
+                Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+            } else if (t.showingHome && t.url.isEmpty()) {
+                Icon(Ico.Home, null, tint = C.sub, modifier = Modifier.size(32.dp))
+            } else {
+                SiteIcon(t.url, 40.dp)
             }
+            if (isCurrent) {
+                Box(
+                    Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                        .background(C.accent).padding(horizontal = 6.dp, vertical = 2.dp),
+                ) { Text("Açık", color = Color.White, fontSize = 11.sp) }
+            }
+            if (t.incognito) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).clip(RoundedCornerShape(6.dp))
+                        .background(C.incognito).padding(4.dp),
+                ) { Icon(Ico.Mask, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                tabTitle(t), color = C.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 4.dp),
+            )
+            IconBtn(Ico.Close, "Sekmeyi kapat", { act.tabs.close(t) }, size = 38.dp)
         }
     }
 }
@@ -449,8 +536,11 @@ fun SettingsScreen(act: MainActivity) {
             SettingRow("Reklam engelleyici", onOff(s.adBlock), sub = "$rules kural yüklü") {
                 Prefs.update { it.copy(adBlock = !it.adBlock) }
             }
-            SettingRow("Açılır pencereleri engelle", onOff(s.blockPopups), sub = "Tıklama olmadan açılan pencereler") {
+            SettingRow("Açılır pencere ve yönlendirme koruması", onOff(s.blockPopups), sub = "Tıklama olmadan açılan pencereler ve başka siteye zorla yönlendirmeler") {
                 Prefs.update { it.copy(blockPopups = !it.blockPopups) }
+            }
+            SettingRow("\"Yönlendirme durduruldu\" bildirimi", onOff(s.showRedirectNotice)) {
+                Prefs.update { it.copy(showRedirectNotice = !it.showRedirectNotice) }
             }
             AdBlocker.LISTS.forEach { l ->
                 val on = l.id in s.enabledLists
@@ -462,7 +552,7 @@ fun SettingsScreen(act: MainActivity) {
             SettingRow(
                 "Filtre listelerini şimdi güncelle",
                 sub = status.ifEmpty {
-                    if (s.lastFilterUpdate > 0) "Son güncelleme: " + df.format(Date(s.lastFilterUpdate)) else "Henüz indirilmedi (haftada bir otomatik)"
+                    if (s.lastFilterUpdate > 0) "Son güncelleme: " + df.format(Date(s.lastFilterUpdate)) else "Henüz indirilmedi (uygulama açıkken haftada bir güncellenir)"
                 },
             ) { AdBlocker.updateListsAsync() }
             if (pageHost != null) {
@@ -480,12 +570,36 @@ fun SettingsScreen(act: MainActivity) {
             }
 
             SectionTitle("Video Yakalama")
-            SettingRow("Video bulunduğunda", s.videoMode.label, sub = "Otomatik açık: sayfada video yakalanınca oynatıcı kendiliğinden açılır") {
+            SettingRow(
+                "Video yakalama modu", s.videoMode.label,
+                sub = "Otomatik: video başlatılınca ya da tam ekran yapılınca dahili oynatıcıda açılır · Buton: köşede düğme çıkar · Kapalı: yakalama yapılmaz",
+            ) {
                 Prefs.update { it.copy(videoMode = it.videoMode.nextValue<VideoMode>()) }
             }
 
             SettingRow("Bu sayfanın video tanılaması", sub = "Yakalanan videolar ve son ağ istekleri") {
                 act.overlay = Overlay.VIDEOS
+            }
+
+            SectionTitle("Dahili Oynatıcı")
+            SettingRow("İleri / geri sarma süresi", "${s.seekSeconds} sn", sub = "Çift dokunma ve kumanda sağ/sol tuşları") {
+                Prefs.update { it.copy(seekSeconds = when (it.seekSeconds) { 5 -> 10; 10 -> 15; else -> 5 }) }
+            }
+            if (!act.isTv) {
+                SettingRow("Jest hassasiyeti", listOf("Düşük", "Orta", "Yüksek")[(s.gestureSensitivity - 1).coerceIn(0, 2)], sub = "Parlaklık, ses ve sarma kaydırmaları") {
+                    Prefs.update { it.copy(gestureSensitivity = if (it.gestureSensitivity >= 3) 1 else it.gestureSensitivity + 1) }
+                }
+                SettingRow("Resim içinde resim", onOff(s.pip), sub = "Oynatıcıdan çıkınca video küçük pencerede devam eder") {
+                    Prefs.update { it.copy(pip = !it.pip) }
+                }
+            }
+            SettingRow("Arayüz şeffaflığı", listOf("Çok şeffaf", "Orta", "Az şeffaf")[(s.playerUiLevel - 1).coerceIn(0, 2)], sub = "Oynatıcı kontrollerinin arkasındaki kenar gölgesinin koyuluğu") {
+                Prefs.update { it.copy(playerUiLevel = if (it.playerUiLevel >= 3) 1 else it.playerUiLevel + 1) }
+            }
+
+            SectionTitle("Görünüm")
+            SettingRow("Tema", s.theme.label) {
+                Prefs.update { it.copy(theme = it.theme.nextValue<ThemeMode>()) }
             }
 
             SectionTitle("Kumanda ve İmleç")
@@ -504,6 +618,9 @@ fun SettingsScreen(act: MainActivity) {
             SettingRow("Önbelleği temizle") { act.clearCache() }
             SettingRow("Çerezleri ve site verilerini temizle") { act.clearCookies() }
             SettingRow("Geçmişi temizle") { act.clearHistory() }
+            SettingRow("Çıkışta önbellek ve çerezleri temizle", onOff(s.clearOnExit), sub = "Uygulamadan çıkış onaylandığında") {
+                Prefs.update { it.copy(clearOnExit = !it.clearOnExit) }
+            }
 
             SectionTitle("Hakkında")
             Text(

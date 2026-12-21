@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,18 +39,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Düz, efektsiz koyu tema renkleri (gölge/parlama/bulanıklık yok). */
+/** Düz, efektsiz tema renkleri (gölge/parlama/bulanıklık yok). [light] değişince arayüz kendini yeniden çizer. */
 object C {
-    val bg = Color(0xFF111214)
-    val surface = Color(0xFF1B1D22)
-    val surface2 = Color(0xFF262A31)
-    val line = Color(0xFF30343C)
-    val text = Color(0xFFEDEEF0)
-    val sub = Color(0xFF9AA0AA)
+    var light by mutableStateOf(false)
+    val bg get() = if (light) Color(0xFFF3F4F6) else Color(0xFF111214)
+    val surface get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1B1D22)
+    val surface2 get() = if (light) Color(0xFFE6E9EE) else Color(0xFF262A31)
+    val line get() = if (light) Color(0xFFD2D6DC) else Color(0xFF30343C)
+    val text get() = if (light) Color(0xFF15171A) else Color(0xFFEDEEF0)
+    val sub get() = if (light) Color(0xFF5E6570) else Color(0xFF9AA0AA)
     val accent = Color(0xFF4C8DFF)
-    val accentDim = Color(0xFF1F3A66)
-    val danger = Color(0xFFFF6B6B)
-    val ok = Color(0xFF4CC38A)
+    val accentDim get() = if (light) Color(0xFFD5E3FF) else Color(0xFF1F3A66)
+    val danger = Color(0xFFE5484D)
+    val ok = Color(0xFF2FA86B)
     val incognito = Color(0xFF8E6CEF)
 }
 
@@ -131,6 +134,8 @@ object Ico {
         "aspect", "M4.5 5.5h15A1.5 1.5 0 0 1 21 7v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17V7a1.5 1.5 0 0 1 1.5-1.5z",
         "M6.5 11V8.5H9", "M17.5 13v2.5H15",
     )
+    val Lock = line("lock", "M7.5 11V8a4.5 4.5 0 0 1 9 0v3", "M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z")
+    val Unlock = line("unlock", "M7.5 11V8a4.5 4.5 0 0 1 8.7-1.6", "M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z")
     val Globe = line("globe", "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M3.5 12h17", "M12 3.5c-3 3-3 14 0 17", "M12 3.5c3 3 3 14 0 17")
 }
 

@@ -61,6 +61,8 @@ import com.mhmmtbg.browseview.video.PageScripts
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+data class BlockedNotice(val url: String, val popup: Boolean, val at: Long)
+
 enum class Overlay { NONE, ADDRESS, TABS, SETTINGS, VIDEOS, EXIT, DIAL_EDIT, CRASH }
 
 class MainActivity : ComponentActivity(), TabHost {
@@ -146,12 +148,44 @@ class MainActivity : ComponentActivity(), TabHost {
                 barView.visibility = if (v) View.VISIBLE else View.GONE
             }
         }
+        if (!isTv) {
+            // Telefonda aşağı kaydırınca çubuk gizlenir, yukarı kaydırınca geri gelir
+            lifecycleScope.launch {
+                snapshotFlow { barCollapsed }.distinctUntilChanged().collect { c -> applyBarCollapsed(c) }
+            }
+            lifecycleScope.launch {
+                snapshotFlow { currentTab?.loading == true || overlayNeeded }.distinctUntilChanged().collect { if (it) barCollapsed = false }
+            }
+        }
         lifecycleScope.launch {
             Prefs.state.collect { s ->
                 cursor.speedLevel = s.cursorSpeed
                 tabs.tabs.forEach { it.applySettings() }
+                applyTheme()
             }
         }
+    }
+
+    /** Koyu/açık tema: TV'de varsayılan koyu, telefonda varsayılan sistemi izler. */
+    private fun applyTheme() {
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val light = when (Prefs.current.theme) {
+            com.mhmmtbg.browseview.data.ThemeMode.LIGHT -> true
+            com.mhmmtbg.browseview.data.ThemeMode.DARK -> false
+            com.mhmmtbg.browseview.data.ThemeMode.SYSTEM -> !systemDark && !isTv
+        }
+        if (com.mhmmtbg.browseview.ui.C.light != light) com.mhmmtbg.browseview.ui.C.light = light
+        root.setBackgroundColor(if (light) 0xFFF3F4F6.toInt() else 0xFF111214.toInt())
+        window.decorView.setBackgroundColor(if (light) 0xFFF3F4F6.toInt() else 0xFF111214.toInt())
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyTheme()
     }
 
     private fun detectTv(): Boolean {
@@ -162,13 +196,57 @@ class MainActivity : ComponentActivity(), TabHost {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun Int.dpPx(): Int = dp(this)
+
+    /** Telefonda alttaki çubuk kaydırma ile gizlendi mi. */
+    var barCollapsed by mutableStateOf(false)
+    private var imeOpen = false
+        set(value) {
+            if (field != value) {
+                field = value
+                applyBarCollapsed(barCollapsed)
+            }
+        }
+    private var scrollAccum = 0
+    private var ignoreScrollUntil = 0L
+
+    private fun applyBarCollapsed(collapsed: Boolean) {
+        if (isTv) return
+        val hide = collapsed || imeOpen
+        val h = BAR_H.dpPx().toFloat()
+        barView.animate().translationY(if (hide) h else 0f).setDuration(160).start()
+        val lp = webContainer.layoutParams as FrameLayout.LayoutParams
+        val want = if (hide) 0 else BAR_H.dpPx()
+        if (lp.bottomMargin != want) {
+            lp.bottomMargin = want
+            webContainer.layoutParams = lp
+            // Boyut değişiminin doğurduğu kaydırma olayları çubuğu geri tetiklemesin
+            ignoreScrollUntil = System.currentTimeMillis() + 350
+        }
+    }
+
+    override fun onPageScrolled(tab: BrowserTab, dy: Int, y: Int) {
+        if (isTv || tab !== currentTab) return
+        if (System.currentTimeMillis() < ignoreScrollUntil) return
+        if (y <= 0) {
+            scrollAccum = 0
+            barCollapsed = false
+            return
+        }
+        if ((dy > 0) != (scrollAccum > 0)) scrollAccum = 0
+        scrollAccum += dy
+        val th = 24.dpPx()
+        if (scrollAccum > th && !barCollapsed) barCollapsed = true
+        if (scrollAccum < -th && barCollapsed) barCollapsed = false
+    }
 
     private fun buildViews() {
         root = FrameLayout(this)
         root.setBackgroundColor(0xFF111214.toInt())
 
         webContainer = FrameLayout(this)
-        root.addView(webContainer, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = if (isTv) 0 else dp(56) })
+        // Telefon/tablet: adres çubuğu altta (tek elle kullanım); TV: üstte, sayfanın üzerinde açılır
+        root.addView(webContainer, FrameLayout.LayoutParams(MATCH, MATCH).apply { bottomMargin = if (isTv) 0 else BAR_H.dpPx() })
 
         chipView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -193,7 +271,7 @@ class MainActivity : ComponentActivity(), TabHost {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent { BarContent(this@MainActivity) }
         }
-        root.addView(barView, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        root.addView(barView, FrameLayout.LayoutParams(MATCH, WRAP, if (isTv) Gravity.TOP else Gravity.BOTTOM))
 
         overlayView = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -236,6 +314,8 @@ class MainActivity : ComponentActivity(), TabHost {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            // Klavye açıkken alttaki adres çubuğu yer kaplamasın
+            if (!isTv) imeOpen = ime.bottom > 0
             WindowInsetsCompat.CONSUMED
         }
     }
@@ -361,12 +441,48 @@ class MainActivity : ComponentActivity(), TabHost {
         }
     }
 
+    /** Otomatik mod: sayfada oynatma başladı ama akış henüz yakalanmadıysa, gelince açılır. */
+    private var pendingAutoPlayUntil = 0L
+
     override fun onMediaFound(tab: BrowserTab, candidate: MediaCandidate) {
         if (tab !== currentTab) return
-        if (Prefs.current.videoMode == VideoMode.AUTO_OPEN && !tab.autoOpenedForPage && overlay == Overlay.NONE) {
-            tab.autoOpenedForPage = true
-            play(candidate)
+        if (System.currentTimeMillis() < pendingAutoPlayUntil) autoOpen(tab)
+    }
+
+    override fun onPagePlay(tab: BrowserTab) {
+        if (tab !== currentTab || Prefs.current.videoMode != VideoMode.AUTO_OPEN) return
+        if (tab.media.isEmpty()) {
+            pendingAutoPlayUntil = System.currentTimeMillis() + 12_000
+        } else {
+            autoOpen(tab)
         }
+    }
+
+    private fun autoOpen(tab: BrowserTab) {
+        if (Prefs.current.videoMode != VideoMode.AUTO_OPEN || tab.autoOpenedForPage || overlay != Overlay.NONE) return
+        val best = tab.media.firstOrNull() ?: return
+        tab.autoOpenedForPage = true
+        pendingAutoPlayUntil = 0L
+        play(best)
+    }
+
+    // ---- Yönlendirme / açılır pencere bildirimi ----
+    var blockedNotice by mutableStateOf<BlockedNotice?>(null)
+    private var lastNoticeAt = 0L
+
+    override fun onNavigationBlocked(tab: BrowserTab, url: String, popup: Boolean) {
+        if (tab !== currentTab || !Prefs.current.showRedirectNotice) return
+        val now = System.currentTimeMillis()
+        if (now - lastNoticeAt < 1500 && blockedNotice != null) return
+        lastNoticeAt = now
+        val n = BlockedNotice(url, popup, now)
+        blockedNotice = n
+        root.postDelayed({ if (blockedNotice === n) blockedNotice = null }, 6000)
+    }
+
+    fun openBlocked(n: BlockedNotice) {
+        blockedNotice = null
+        if (n.url.isNotEmpty()) currentTab?.let { it.webView?.loadUrl(n.url) }
     }
 
     override fun onPlayDirect(tab: BrowserTab, candidate: MediaCandidate) {
@@ -422,6 +538,17 @@ class MainActivity : ComponentActivity(), TabHost {
     override fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
         if (customView != null) {
             callback.onCustomViewHidden()
+            return
+        }
+        // Otomatik mod: tam ekran istenince yakalanan akışı dahili oynatıcıda aç
+        val t = currentTab
+        if (Prefs.current.videoMode == VideoMode.AUTO_OPEN && t != null && t.media.isNotEmpty()) {
+            try {
+                callback.onCustomViewHidden()
+            } catch (_: Exception) {
+            }
+            t.autoOpenedForPage = false
+            autoOpen(t)
             return
         }
         customView = view
@@ -647,6 +774,7 @@ class MainActivity : ComponentActivity(), TabHost {
 
     override fun onPause() {
         super.onPause()
+        root.removeCallbacks(idleSuspender)
         currentTab?.webView?.let {
             it.onPause()
             it.pauseTimers()
@@ -654,8 +782,18 @@ class MainActivity : ComponentActivity(), TabHost {
         CookieManager.getInstance().flush()
     }
 
+    /** Her dakika: 5 dakikadır kullanılmayan arka plan sekmelerini uyut. */
+    private val idleSuspender = object : Runnable {
+        override fun run() {
+            tabs.suspendIdleTabs()
+            root.postDelayed(this, 60_000)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        root.removeCallbacks(idleSuspender)
+        root.postDelayed(idleSuspender, 60_000)
         currentTab?.webView?.let {
             it.resumeTimers()
             it.onResume()
@@ -719,6 +857,17 @@ class MainActivity : ComponentActivity(), TabHost {
     }
 
     override fun onDestroy() {
+        if (isFinishing && Prefs.current.clearOnExit) {
+            // Çıkışta önbellek, çerezler ve site verileri temizlenir
+            try {
+                currentTab?.webView?.clearCache(true)
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                WebStorage.getInstance().deleteAllData()
+            } catch (_: Exception) {
+            }
+        }
+        root.removeCallbacks(idleSuspender)
         if (cursorLp != null) {
             try {
                 windowManager.removeViewImmediate(cursorView)
@@ -734,5 +883,6 @@ class MainActivity : ComponentActivity(), TabHost {
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val BAR_H = 58
     }
 }
