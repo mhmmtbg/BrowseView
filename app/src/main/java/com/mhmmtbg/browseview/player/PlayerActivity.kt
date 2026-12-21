@@ -88,6 +88,17 @@ class PlayerActivity : ComponentActivity() {
         audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (v * max).toInt().coerceIn(0, max), 0)
     }
 
+    // ---- Ekranı çevirme ----
+    /** Dikey ↔ yatay arasında geçiş yapar; seçilen yönde sensöre göre ters çevrilebilir. */
+    fun toggleOrientation() {
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        requestedOrientation = if (landscape) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
     // ---- Resim içinde resim (telefon/tablet) ----
     private fun canPip(): Boolean =
         !isTv && com.mhmmtbg.browseview.data.Prefs.current.pip &&

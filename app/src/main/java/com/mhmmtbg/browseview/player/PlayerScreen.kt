@@ -503,7 +503,10 @@ private fun PlayerInner(act: PlayerActivity) {
                     PBtn(Ico.Back, "Kapat", { act.finish() })
                     Spacer(Modifier.width(6.dp))
                     SText(act.title, 17.sp, FontWeight.SemiBold, Modifier.weight(1f))
-                    if (!act.isTv) PBtn(Ico.Lock, "Ekranı kilitle", { locked = true; osd = false; panel = null })
+                    if (!act.isTv) {
+                        PBtn(Ico.Rotate, "Ekranı çevir", { act.toggleOrientation(); touch() })
+                        PBtn(Ico.Lock, "Ekranı kilitle", { locked = true; osd = false; panel = null })
+                    }
                 }
                 // Alt: zaman çubuğu, kontroller, seçenek simgeleri
                 Column(
