@@ -34,15 +34,24 @@ def expect(t,why=''):
     if not ok: fails.append(f'beklenen yok: {t} {why}')
 def start(url=None,wait=6):
     sh(f'am start -n {PKG}/.MainActivity'+(f' -a android.intent.action.VIEW -d {url}' if url else '')); time.sleep(wait)
+def focused(why):
+    f=[(t or c,b) for t,c,b,x in nodes() if x=='true']; print('FOCUS',why,f)
+    if not f or max((b[2]-b[0])*(b[3]-b[1]) for _,b in f)>1500000: fails.append('odak yok: '+why)
 def alive():
     if not sh(f'pidof {PKG}').strip(): fails.append('uygulama çalışmıyor')
-sh('settings put global window_animation_scale 0'); sh('settings put secure show_ime_with_hard_keyboard 1')
+sh('settings put secure immersive_mode_confirmations confirmed'); sh('settings put global window_animation_scale 0')
+if mode=='phone': sh('cmd uimode night yes'); sh('settings put secure show_ime_with_hard_keyboard 1')
 sh('logcat -c'); start(wait=10); shot('01_ana')
+if mode=='tv':
+    key('DPAD_DOWN','DPAD_DOWN','DPAD_RIGHT'); shot('01b_odak'); focused('ana ekran')
 start(U,9); shot('02_sayfa')
 if mode=='tv':
     key('MENU'); time.sleep(1); shot('03_cubuk'); expect('Oynatıcıda aç','video yakalanmadı')
-    tap('Menü'); shot('04_menu'); key('DPAD_DOWN','DPAD_DOWN'); shot('05_menu_odak'); key('BACK')
-    sh('input keyevent --longpress DPAD_RIGHT'); key('DPAD_RIGHT','DPAD_DOWN'); shot('06_imlec')
+    tap('Menü'); shot('04_menu'); key('DPAD_DOWN','DPAD_DOWN'); shot('05_menu_odak'); focused('menü'); key('DPAD_LEFT','DPAD_LEFT','DPAD_LEFT'); focused('menüden kaçmamalı'); key('BACK')
+    if find('Yenile'): key('BACK')
+    sh('input keyevent '+' '.join(['21']*62+['19']*27),120); time.sleep(1.5); shot('06_imlec')
+    sh('input keyevent --longpress 23'); time.sleep(2); shot('06b_uzun_ok'); expect('Yeni sekmede aç','OK uzun basma')
+    if find('Yeni sekmede aç'): key('BACK')
 else:
     shot('03_cubuk'); tap('Menü'); shot('04_menu'); key('BACK')
     p=find('İkinci sayfa bağlantısı')
@@ -57,7 +66,7 @@ if tap('Oynatıcıda aç',2):
     if mode!='tv':
         w=sh('wm size').split()[-1].split('x'); sh(f'input tap {int(w[0])//2} {int(w[1])//3}'); time.sleep(.6)
     else: key('DPAD_UP')
-    shot('07_oynatici')
+    shot('07_oynatici'); focused('oynatıcı') if mode=='tv' else None
     key('DPAD_RIGHT') if mode=='tv' else None
     if mode!='tv':
         tap('Ekranı çevir',3); w=[int(x) for x in sh('wm size').split()[-1].split('x')]
@@ -75,6 +84,7 @@ if find('Vazgeç'): key('BACK')
 if not find('Siteler'): start(wait=2)
 tap('sekme') if False else None
 tap('Menü'); tap('Ayarlar',2); shot('14_ayarlar')
+if mode=='tv': key('DPAD_DOWN','DPAD_DOWN','DPAD_CENTER','DPAD_RIGHT'); shot('14b_ayar_odak'); focused('ayarlar')
 if mode=='phone': tap('Video ve oynatıcı')
 else: tap('Video ve oynatıcı')
 tap('Video bulununca'); shot('15_ayar_secenek'); key('BACK')
@@ -92,7 +102,7 @@ shot('18_isleyici_oldu')
 if sh(f'pidof {PKG}').strip()!=pid: fails.append('işleyici ölünce uygulama kapandı')
 # Süreç ölümü: sekmeler geri gelmeli
 key('HOME'); time.sleep(2); sh(f'am kill {PKG}'); time.sleep(2); start(wait=8); shot('19_geri_yukleme'); alive()
-sh('cmd uimode night no'); time.sleep(2)
+sh('cmd uimode night '+('no' if mode=='phone' else 'yes')); time.sleep(2)
 if mode!='tv': start(wait=3); key('BACK') ; shot('20_acik_tema')
 g=sh(f'dumpsys gfxinfo {PKG} | head -25'); m=sh(f'dumpsys meminfo {PKG} | grep -E "TOTAL|Graphics|Java Heap|Native Heap"')
 lc=subprocess.run(['adb','logcat','-d','-v','time'],capture_output=True,text=True,errors='replace').stdout

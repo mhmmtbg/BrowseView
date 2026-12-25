@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +42,6 @@ import com.mhmmtbg.browseview.Overlay
 import com.mhmmtbg.browseview.data.BrowserDb
 import com.mhmmtbg.browseview.data.Playback
 import com.mhmmtbg.browseview.data.SpeedDial
-import kotlinx.coroutines.delay
 
 /**
  * Ana ekran bir "kanal duvarı": her site kendi renginde bir kart.
@@ -60,12 +58,7 @@ fun HomeScreen(act: MainActivity) {
     val w = LocalConfiguration.current.screenWidthDp
     val cols = when { w >= 1200 -> 6; w >= 840 -> 5; w >= 600 -> 4; else -> 2 }
     val pad = if (act.isTv) 44.dp else if (w >= 600) 28.dp else 14.dp
-    LaunchedEffect(act.overlay) {
-        if (act.isTv && act.overlay == Overlay.NONE) {
-            delay(80)
-            runCatching { firstFocus.requestFocus() }
-        }
-    }
+    if (act.isTv && act.overlay == Overlay.NONE) FocusOnOpen(firstFocus, delayMs = 80)
     Column(Modifier.fillMaxSize().background(C.bg).blockTouches()) {
         if (act.isTv) TvHomeHeader(act, firstFocus, pad)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 28.dp)) {

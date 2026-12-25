@@ -44,7 +44,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mhmmtbg.browseview.R
+import kotlinx.coroutines.delay
 
 /**
  * Tasarım dili (düz; gölge, parlama, bulanıklık yok):
@@ -71,6 +74,8 @@ object C {
     val accent get() = if (light) Color(0xFF0B7A70) else Color(0xFF2CC3B4)
     val onAccent get() = if (light) Color.White else Color(0xFF00201D)
     val video = Color(0xFFFFC247)
+    /** Açık zeminde okunacak kadar koyu kehribar (yazı ve simge için). */
+    val videoInk get() = if (light) Color(0xFF8A5A00) else video
     val onVideo = Color(0xFF241800)
     val danger get() = if (light) Color(0xFFC0302F) else Color(0xFFFF7A70)
     val incognito get() = if (light) Color(0xFF6A48C8) else Color(0xFFB39DFF)
@@ -215,6 +220,17 @@ object Ico {
     val Offline = line("offline", "M4 4l16 16", "M5 12.5a10 10 0 0 1 4-2.4", "M13 9.7a10 10 0 0 1 6 2.8", "M8.2 15.8a5.5 5.5 0 0 1 5-1.3", "M12 19v.01")
 }
 
+/** İmleç tıklaması cihazı "dokunma" kipine alır ve odak görünmez olur; önce tuş kipine dönülür. */
+@Composable
+fun FocusOnOpen(fr: FocusRequester, key: Any? = Unit, delayMs: Long = 40) {
+    val mode = LocalInputModeManager.current
+    LaunchedEffect(key) {
+        delay(delayMs)
+        mode.requestInputMode(InputMode.Keyboard)
+        runCatching { fr.requestFocus() }
+    }
+}
+
 /**
  * Kumandayla odaklanabilir, dokunmatikte tıklanabilir kutu.
  * Odakta zemin tümüyle açık renge döner ve içerik koyulaşır.
@@ -235,7 +251,7 @@ fun FocusBox(
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val fr = requester ?: remember { FocusRequester() }
-    if (autoFocus) LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    if (autoFocus) FocusOnOpen(fr)
     Box(
         modifier = modifier
             .focusRequester(fr)

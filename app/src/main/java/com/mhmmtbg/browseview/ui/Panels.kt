@@ -136,7 +136,7 @@ private fun MenuSheet(act: MainActivity) {
                     if (on) Ico.ShieldCheck else Ico.Shield, "Reklam engelleme", { act.toggleShield(tab) },
                     sub = if (on) "${tab.blockedCount} öğe engellendi" else "${hostLabel(tab.url)} için kapalı", tint = if (on) C.accent else null,
                 ) { SwitchMark(on) }
-                if (tab.media.isNotEmpty()) MenuRow(Ico.Video, "Oynatıcıda aç", { act.playBest() }, sub = "${tab.media.size} video bulundu", tint = C.video)
+                if (tab.media.isNotEmpty()) MenuRow(Ico.Video, "Oynatıcıda aç", { act.playBest() }, sub = "${tab.media.size} video bulundu", tint = C.videoInk)
                 MenuRow(Ico.Desktop, "Masaüstü sürümü", { tab.setDesktopMode(!tab.desktop); close() }) { SwitchMark(tab.desktop) }
                 MenuRow(Ico.Plus, "Ana ekrana ekle", { act.addToHome(tab.url, tab.title); close() })
             }
@@ -425,7 +425,7 @@ private fun VideosSheet(act: MainActivity) {
                 MenuRow(
                     Ico.Play, m.pageTitle.let { Titles.clean(it) }.ifBlank { m.label }, { act.play(m) },
                     sub = listOfNotNull(m.kind.label, FilterEngine.hostOf(m.url), if (m.durationSec > 0) formatDuration(m.durationSec) else null).joinToString(", "),
-                    tint = C.video, autoFocus = act.isTv && m === tab.media.firstOrNull(),
+                    tint = C.videoInk, autoFocus = act.isTv && m === tab.media.firstOrNull(),
                 )
             }
         }
@@ -444,7 +444,7 @@ private fun NetLogScreen(act: MainActivity) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(log.size) { i ->
                 val e = log[i]
-                val c = when (e.state) { NetEntry.BLOCKED -> C.danger; NetEntry.MEDIA -> C.video; else -> C.sub }
+                val c = when (e.state) { NetEntry.BLOCKED -> C.danger; NetEntry.MEDIA -> C.videoInk; else -> C.sub }
                 FocusBox({ act.copy(e.url) }, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), Color.Transparent, contentAlignment = Alignment.CenterStart) {
                     Text(e.url, color = if (LocalInverted.current) C.onFocus else c, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
                 }

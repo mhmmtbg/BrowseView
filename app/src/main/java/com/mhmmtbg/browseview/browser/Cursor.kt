@@ -162,6 +162,9 @@ class CursorController(
                 if (isDown && e.repeatCount == 0) {
                     okDown = true
                     view.postDelayed(longPress, 550)
+                } else if (isDown && e.isLongPress && okDown) {
+                    view.removeCallbacks(longPress)
+                    longPress.run()
                 } else if (!isDown) {
                     view.removeCallbacks(longPress)
                     if (okDown) click()

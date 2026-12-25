@@ -163,6 +163,14 @@ class MainActivity : ComponentActivity(), TabHost {
                 .distinctUntilChanged()
                 .collect { (ov, cur) ->
                     overlayView.visibility = if (ov) View.VISIBLE else View.GONE
+                    if (isTv) {
+                        // İmleçle (dokunma benzetimi) açılan panelde yön tuşları arkadaki sayfaya gitmesin
+                        webContainer.descendantFocusability = if (ov) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS
+                        if (ov) {
+                            currentTab?.webView?.clearFocus()
+                            overlayView.requestFocusFromTouch()
+                        }
+                    }
                     cursor.enabled = cur && !ov
                     if (cur && !ov) cursor.centerIfNeeded()
                     if (!ov) currentTab?.webView?.requestFocus()
@@ -949,6 +957,8 @@ class MainActivity : ComponentActivity(), TabHost {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_VIEW) {
+            overlay = Overlay.NONE
+            if (isTv) barVisible = false
             intent.dataString?.let { tabs.newTab(it, false) }
         }
     }

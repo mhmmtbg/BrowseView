@@ -262,7 +262,7 @@ private fun LoadingInner(act: MainActivity) {
     val showLoading = tab.loading && act.isTv && !act.barVisible
     val notice = act.blockedNotice
     if (!showLoading && notice == null) return
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(top = if (act.isTv && act.barVisible) 66.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (showLoading) {
             Box(Modifier.fillMaxWidth().height(4.dp).background(C.surface)) {
                 Box(Modifier.fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f).fillMaxHeight().background(C.accent))

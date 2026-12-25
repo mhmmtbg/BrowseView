@@ -147,6 +147,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     private fun userAgent(): String =
         UserAgents.forMode(host.context, if (desktop) com.mhmmtbg.browseview.data.UaMode.DESKTOP else Prefs.current.uaMode)
 
+    private fun hostTitle(u: String) = FilterEngine.hostOf(u)?.removePrefix("www.") ?: u
+
     fun retry() {
         val u = error?.url ?: url
         error = null
@@ -565,18 +567,20 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             if (!u.startsWith("about:")) pageLoaded = true
             url = u
             pageUrl = u
-            title = view.title ?: title
+            // Hata sayfasının "Webpage not available" başlığı sekmeye ve geçmişe yazılmasın
+            title = if (error != null) hostTitle(u) else view.title ?: title
             pageTitle = title
             updateNav(view)
             if (!docStartScript) view.evaluateJavascript(PageScripts.BOOTSTRAP, null)
             if (desktop) view.evaluateJavascript(PageScripts.DESKTOP_VIEWPORT, null)
-            if (!incognito && error == null) BrowserDb.addHistory(u, title)
+            if (!incognito) main.postDelayed({ if (error == null && url == u) BrowserDb.addHistory(u, title) }, 400)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
             if (!request.isForMainFrame) return
             loading = false
             error = PageError(request.url.toString(), e.errorCode, false, System.currentTimeMillis())
+            title = hostTitle(url)
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, e: SslError) {
@@ -610,7 +614,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         }
 
         override fun onReceivedTitle(view: WebView, t: String?) {
-            if (!t.isNullOrBlank()) {
+            if (!t.isNullOrBlank() && error == null) {
                 title = t
                 pageTitle = t
             }
