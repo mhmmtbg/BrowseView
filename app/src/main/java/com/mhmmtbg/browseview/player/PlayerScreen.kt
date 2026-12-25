@@ -69,6 +69,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -166,6 +168,7 @@ private fun PBtn(
     Box(
         Modifier
             .size(size)
+            .semantics { contentDescription = desc }
             .focusRequester(fr)
             .clip(CircleShape)
             .background(if (focused) Color.White else Color.Transparent)

@@ -40,7 +40,8 @@ def alive():
     if not sh(f'pidof {PKG}').strip(): fails.append('uygulama çalışmıyor')
 sh('settings put global hide_error_dialogs 1'); sh('settings put secure immersive_mode_confirmations confirmed'); sh('settings put global window_animation_scale 0')
 if mode=='phone': sh('cmd uimode night yes'); sh('settings put secure show_ime_with_hard_keyboard 1')
-sh('logcat -c'); start(wait=10); shot('01_ana')
+sh('logcat -c'); start(wait=10); shot('01_ana'); expect('Son gezilenler','0.1.10 geçmişi korunmadı')
+if '0.1.9999' not in sh(f'dumpsys package {PKG} | grep versionName'): fails.append('güncelleme kurulmadı')
 if mode=='tv':
     key('DPAD_DOWN','DPAD_DOWN','DPAD_RIGHT'); shot('01b_odak'); focused('ana ekran')
 start(U,9); shot('02_sayfa')
