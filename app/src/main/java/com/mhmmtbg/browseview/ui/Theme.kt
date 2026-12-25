@@ -1,10 +1,13 @@
 package com.mhmmtbg.browseview.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -12,48 +15,100 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mhmmtbg.browseview.R
 
-/** Düz, efektsiz tema renkleri (gölge/parlama/bulanıklık yok). [light] değişince arayüz kendini yeniden çizer. */
+/**
+ * Tasarım dili (düz; gölge, parlama, bulanıklık yok):
+ *  - Koyu temada zemin gerçek siyahtır: OLED ekranda panel çerçeveyle birleşir.
+ *  - Turkuaz = etkileşim ve açık durum. Kehribar = yalnızca video.
+ *  - Kumandayla odaklanan öğe tamamen açık renge döner; 3 metreden tek bakışta seçilir.
+ */
 object C {
     var light by mutableStateOf(false)
-    val bg get() = if (light) Color(0xFFF3F4F6) else Color(0xFF111214)
-    val surface get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1B1D22)
-    val surface2 get() = if (light) Color(0xFFE6E9EE) else Color(0xFF262A31)
-    val line get() = if (light) Color(0xFFD2D6DC) else Color(0xFF30343C)
-    val text get() = if (light) Color(0xFF15171A) else Color(0xFFEDEEF0)
-    val sub get() = if (light) Color(0xFF5E6570) else Color(0xFF9AA0AA)
-    val accent = Color(0xFF4C8DFF)
-    val accentDim get() = if (light) Color(0xFFD5E3FF) else Color(0xFF1F3A66)
-    val danger = Color(0xFFE5484D)
-    val ok = Color(0xFF2FA86B)
-    val incognito = Color(0xFF8E6CEF)
+    val bg get() = if (light) Color(0xFFF2F5F4) else Color(0xFF000000)
+    val surface get() = if (light) Color(0xFFFFFFFF) else Color(0xFF161B1A)
+    val surface2 get() = if (light) Color(0xFFE0E7E5) else Color(0xFF252D2B)
+    val line get() = if (light) Color(0xFFD0DAD7) else Color(0xFF2C3533)
+    val text get() = if (light) Color(0xFF0E1716) else Color(0xFFEFF4F3)
+    val sub get() = if (light) Color(0xFF52615E) else Color(0xFF9AA8A5)
+    val accent get() = if (light) Color(0xFF0B7A70) else Color(0xFF2CC3B4)
+    val onAccent get() = if (light) Color.White else Color(0xFF00201D)
+    val video = Color(0xFFFFC247)
+    val onVideo = Color(0xFF241800)
+    val danger get() = if (light) Color(0xFFC0302F) else Color(0xFFFF7A70)
+    val incognito get() = if (light) Color(0xFF6A48C8) else Color(0xFFB39DFF)
+    val focus get() = if (light) Color(0xFF0E2A27) else Color(0xFFF4F8F7)
+    val onFocus get() = if (light) Color(0xFFFFFFFF) else Color(0xFF06110F)
 }
+
+/** Atkinson Hyperlegible Next: uzaktan ve düşük görüşte harfleri karışmayan yazı tipi. */
+val AppFont = FontFamily(
+    Font(R.font.atkinson_regular, FontWeight.Normal),
+    Font(R.font.atkinson_semibold, FontWeight.SemiBold),
+    Font(R.font.atkinson_bold, FontWeight.Bold),
+)
+
+private val typography = Typography().let {
+    val base = TextStyle(fontFamily = AppFont, fontSize = 16.sp)
+    Typography(bodyLarge = base, bodyMedium = base.copy(fontSize = 14.sp), bodySmall = base.copy(fontSize = 13.sp), labelLarge = base, labelSmall = base.copy(fontSize = 12.sp))
+}
+
+@Composable
+fun AppTheme(content: @Composable () -> Unit) {
+    val scheme = if (C.light) {
+        lightColorScheme(primary = C.accent, onPrimary = C.onAccent, background = C.bg, surface = C.surface, onSurface = C.text, onBackground = C.text)
+    } else {
+        darkColorScheme(primary = C.accent, onPrimary = C.onAccent, background = C.bg, surface = C.surface, onSurface = C.text, onBackground = C.text)
+    }
+    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+}
+
+/** Tablet, TV ve yan çevrilmiş telefon: iki sütunlu / yan panelli düzen. */
+@Composable
+fun isWide(): Boolean = LocalConfiguration.current.screenWidthDp >= 600
+
+/** Odaklanmış (ters renkli) bir öğenin içinde miyiz? Metin ve simgeler rengini buna göre seçer. */
+val LocalInverted = compositionLocalOf { false }
+val ink: Color @Composable get() = if (LocalInverted.current) C.onFocus else C.text
+val inkSub: Color @Composable get() = if (LocalInverted.current) C.onFocus.copy(alpha = 0.72f) else C.sub
+val inkAccent: Color @Composable get() = if (LocalInverted.current) C.onFocus else C.accent
 
 /** Sade, çizgi tabanlı ikon seti. */
 object Ico {
@@ -143,40 +198,80 @@ object Ico {
         "M20.5 14a8.5 8.5 0 0 1-6 6.2", "M16.6 21.4l-2.1-1.2 1.2-2.1",
     )
     val Globe = line("globe", "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M3.5 12h17", "M12 3.5c-3 3-3 14 0 17", "M12 3.5c3 3 3 14 0 17")
+    val More = line("more", "M12 5.5v.01", "M12 12v.01", "M12 18.5v.01", stroke = 3f)
+    val Share = line("share", "M12 15V4", "M8.5 7.5 12 4l3.5 3.5", "M6 11.5v7a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7")
+    val Find = line("find", "M4 6h16", "M4 11h6", "M4 16h5", "M15 11a3.2 3.2 0 1 0 0 6.4a3.2 3.2 0 1 0 0-6.4z", "M17.5 16.5 20 19")
+    val Desktop = line("desktop", "M4.5 5h15a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M9 20h6", "M12 16.5V20")
+    val History = line("history", "M4.6 9A8 8 0 1 1 4 12", "M4.2 4.8V9h4.2", "M12 8v4.3l2.8 1.7")
+    val Bookmarks = line("bookmarks", "M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z")
+    val Undo = line("undo", "M8 5 4 9l4 4", "M4 9h10a5.5 5.5 0 0 1 0 11h-4")
+    val Copy = line("copy", "M9 9h9.5a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z", "M16 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3")
+    val Download = line("download", "M12 4v11", "M8 11.5l4 4 4-4", "M5 19.5h14")
+    val Up = line("up", "M6 14.5l6-6 6 6", stroke = 2f)
+    val Down = line("down", "M6 9.5l6 6 6-6", stroke = 2f)
+    val Fill = line("fill", "M18 18 7 7", "M7 14V7h7", stroke = 2f)
+    val Remote = line("remote", "M9 3h6a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 15 21H9a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 9 3z", "M12 6.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 1 0 0-4.6z", "M11 15h2", "M11 17.8h2")
+    val Info = line("info", "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17z", "M12 11v5", "M12 7.8v.01")
+    val Offline = line("offline", "M4 4l16 16", "M5 12.5a10 10 0 0 1 4-2.4", "M13 9.7a10 10 0 0 1 6 2.8", "M8.2 15.8a5.5 5.5 0 0 1 5-1.3", "M12 19v.01")
 }
 
 /**
- * Kumanda ile odaklanabilir, dokunmatikte tıklanabilir kutu.
- * Odakta: ince vurgu çerçevesi + hafif açık zemin (gölge yok).
+ * Kumandayla odaklanabilir, dokunmatikte tıklanabilir kutu.
+ * Odakta zemin tümüyle açık renge döner ve içerik koyulaşır.
  */
 @Composable
 fun FocusBox(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     bg: Color = C.surface,
-    focusedBg: Color = C.surface2,
     requester: FocusRequester? = null,
     autoFocus: Boolean = false,
     enabled: Boolean = true,
-    onFocusChange: (Boolean) -> Unit = {},
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val fr = requester ?: remember { FocusRequester() }
-    if (autoFocus) {
-        LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
-    }
+    if (autoFocus) LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     Box(
         modifier = modifier
             .focusRequester(fr)
-            .onFocusChanged { onFocusChange(it.isFocused) }
             .clip(shape)
-            .background(if (focused) focusedBg else bg)
-            .border(2.dp, if (focused) C.accent else Color.Transparent, shape)
+            .background(if (focused) C.focus else if (pressed) C.surface2 else bg)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = contentAlignment,
+    ) {
+        CompositionLocalProvider(LocalInverted provides focused) { content() }
+    }
+}
+
+/** Renkli kart: odakta rengi korunur, çevresine açık bir çerçeve gelir ve hafifçe büyür. */
+@Composable
+fun FocusTile(
+    onClick: () -> Unit,
+    color: Color,
+    modifier: Modifier = Modifier,
+    requester: FocusRequester? = null,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (focused) 1.05f else if (pressed) 0.97f else 1f, tween(110), label = "tile")
+    val fr = requester ?: remember { FocusRequester() }
+    Box(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .focusRequester(fr)
+            .border(3.dp, if (focused) C.focus else Color.Transparent, RoundedCornerShape(15.dp))
+            .padding(5.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(color)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = contentAlignment,
         content = content,
     )
@@ -188,26 +283,43 @@ fun IconBtn(
     desc: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = C.text,
-    size: Dp = 44.dp,
-    badge: String? = null,
+    tint: Color? = null,
+    size: Dp = 48.dp,
     requester: FocusRequester? = null,
+    autoFocus: Boolean = false,
     enabled: Boolean = true,
     bg: Color = Color.Transparent,
 ) {
-    FocusBox(onClick = onClick, modifier = modifier.size(size), bg = bg, requester = requester, enabled = enabled) {
-        Icon(icon, contentDescription = desc, tint = if (enabled) tint else C.sub.copy(alpha = 0.4f), modifier = Modifier.size(size * 0.5f))
-        if (badge != null) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(3.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(C.accent)
-                    .padding(horizontal = 4.dp),
-            ) {
-                Text(badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
+    FocusBox(onClick, modifier.size(size), CircleShape, bg, requester, autoFocus, enabled) {
+        val c = if (LocalInverted.current) C.onFocus else tint ?: C.text
+        Icon(icon, contentDescription = desc, tint = if (enabled) c else C.sub.copy(alpha = 0.45f), modifier = Modifier.size(24.dp))
+    }
+}
+
+/** Sekme sayısını kendi içinde gösteren çerçeve: rozet simgeyi örtmez. */
+@Composable
+fun TabCountBtn(count: Int, onClick: () -> Unit, incognito: Boolean = false, size: Dp = 48.dp) {
+    FocusBox(onClick, Modifier.size(size), CircleShape, Color.Transparent) {
+        val c = if (LocalInverted.current) C.onFocus else if (incognito) C.incognito else C.text
+        Box(Modifier.size(23.dp).border(2.dp, c, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+            Text(if (count > 99) "∞" else count.toString(), color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Simge + sayı (ör. engellenen reklam, bulunan video). */
+@Composable
+fun IconCount(icon: ImageVector, desc: String, count: Int, tint: Color, onClick: () -> Unit) {
+    if (count <= 0) {
+        IconBtn(icon, desc, onClick, tint = tint)
+        return
+    }
+    FocusBox(onClick, Modifier.size(width = 74.dp, height = 48.dp), RoundedCornerShape(24.dp), Color.Transparent) {
+        val c = if (LocalInverted.current) C.onFocus else tint
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, desc, tint = c, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(if (count > 999) "999+" else count.toString(), color = c, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -223,20 +335,32 @@ fun TextBtn(
     requester: FocusRequester? = null,
     autoFocus: Boolean = false,
 ) {
-    FocusBox(
-        onClick = onClick,
-        modifier = modifier,
-        bg = if (primary) C.accentDim else C.surface,
-        focusedBg = if (primary) C.accent else C.surface2,
-        requester = requester,
-        autoFocus = autoFocus,
-    ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    FocusBox(onClick, modifier, RoundedCornerShape(24.dp), if (primary) C.accent else C.surface2, requester, autoFocus) {
+        val c = when {
+            LocalInverted.current -> C.onFocus
+            primary -> C.onAccent
+            danger -> C.danger
+            else -> C.text
+        }
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
-                Icon(icon, null, tint = if (danger) C.danger else C.text, modifier = Modifier.size(18.dp))
+                Icon(icon, null, tint = c, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, color = if (danger) C.danger else C.text, fontSize = 15.sp, maxLines = 1, softWrap = false)
+            Text(text, color = c, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
     }
+}
+
+/** Düz açma/kapama anahtarı. */
+@Composable
+fun SwitchMark(on: Boolean) {
+    val inv = LocalInverted.current
+    val track = if (on) (if (inv) C.onFocus else C.accent) else Color.Transparent
+    val edge = if (on) track else if (inv) C.onFocus.copy(alpha = 0.6f) else C.sub
+    val knob = if (on) (if (inv) C.focus else C.onAccent) else edge
+    Box(
+        Modifier.size(width = 44.dp, height = 26.dp).clip(RoundedCornerShape(13.dp)).background(track).border(2.dp, edge, RoundedCornerShape(13.dp)).padding(5.dp),
+        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+    ) { Box(Modifier.size(if (on) 16.dp else 12.dp).clip(CircleShape).background(knob)) }
 }

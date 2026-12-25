@@ -1,0 +1,76 @@
+name: Emülatör denetimi
+# Uygulamayı gerçek emülatörlerde gezip ekran görüntülerini "ui-screens" dalına koyar. Yayın yapmaz.
+on:
+  push:
+    branches: [ ui-v2 ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew testReleaseUnitTest assembleRelease --stacktrace 2>&1 | tee build.log
+      - name: Hataları dala yaz
+        if: failure()
+        run: |
+          mkdir s && grep -E "^e: |^w: .*(deprecated|unchecked)|FAILED|went wrong|AssertionError|Could not|error:|R8|Missing class" build.log | head -150 > s/derleme_hatasi.txt; tail -60 build.log >> s/derleme_hatasi.txt
+          cd s && git init -q && git checkout -q -b ui-screens && git add . && git -c user.name=ci -c user.email=ci@local commit -qm "hata" && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} ui-screens
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: app/build/outputs/apk/release/app-release.apk }
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: tv, api: 30, target: android-tv, arch: x86, profile: tv_1080p, setup: "true" }
+          - { mode: phone, api: 35, target: google_apis, arch: x86_64, profile: pixel_7, setup: "true" }
+          - { mode: tablet, api: 34, target: google_apis, arch: x86_64, profile: pixel_7, setup: "adb shell wm size 1600x2560; adb shell wm density 320" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -q ffmpeg >/dev/null
+          cd tools/uitest/site && ffmpeg -loglevel error -f lavfi -i testsrc2=s=640x360:r=12 -f lavfi -i sine=300 -t 600 -c:v libx264 -preset ultrafast -g 24 -c:a aac -b:a 48k -hls_time 6 -hls_list_size 0 film.m3u8
+          sed -i 's#^film#/film#' film.m3u8
+          cd .. && (nohup python3 server.py >/dev/null 2>&1 &)
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: ${{ matrix.profile }}
+          ram-size: 3072M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            ${{ matrix.setup }}
+            adb install app-release.apk
+            timeout 1300 python3 tools/uitest/run.py ${{ matrix.mode }} out/${{ matrix.mode }} || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "screens-${{ matrix.mode }}", path: out }
+  publish:
+    needs: emulator
+    if: always() && needs.build.result != 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: screens-*, path: s, merge-multiple: true }
+      - run: |
+          cd s && git init -q && git checkout -q -b ui-screens && git add . && git -c user.name=ci -c user.email=ci@local commit -qm "ekranlar" && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} ui-screens

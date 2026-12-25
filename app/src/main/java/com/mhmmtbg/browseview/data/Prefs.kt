@@ -79,6 +79,11 @@ data class PrefsState(
     val theme: ThemeMode = ThemeMode.DARK,
     val clearOnExit: Boolean = false,
     val showRedirectNotice: Boolean = true,
+    val restoreTabs: Boolean = true,
+    val searchSuggest: Boolean = true,
+    /** Koyu görünümü olmayan siteleri de koyulaştır. */
+    val darkPages: Boolean = false,
+    val resumeVideos: Boolean = true,
 )
 
 private val Context.prefsStore: DataStore<Preferences> by preferencesDataStore(
@@ -120,6 +125,10 @@ object Prefs {
         val theme = stringPreferencesKey("theme")
         val clearOnExit = booleanPreferencesKey("clearOnExit")
         val redirectNotice = booleanPreferencesKey("redirectNotice")
+        val restoreTabs = booleanPreferencesKey("restoreTabs")
+        val searchSuggest = booleanPreferencesKey("searchSuggest")
+        val darkPages = booleanPreferencesKey("darkPages")
+        val resumeVideos = booleanPreferencesKey("resumeVideos")
         val lowRamTuned = booleanPreferencesKey("lowRamTuned")
         val themeDefaulted = booleanPreferencesKey("themeDefaulted")
     }
@@ -175,6 +184,10 @@ object Prefs {
             theme = enumOr(p[K.theme], d.theme),
             clearOnExit = p[K.clearOnExit] ?: d.clearOnExit,
             showRedirectNotice = p[K.redirectNotice] ?: d.showRedirectNotice,
+            restoreTabs = p[K.restoreTabs] ?: d.restoreTabs,
+            searchSuggest = p[K.searchSuggest] ?: d.searchSuggest,
+            darkPages = p[K.darkPages] ?: d.darkPages,
+            resumeVideos = p[K.resumeVideos] ?: d.resumeVideos,
         )
     }
 
@@ -199,6 +212,10 @@ object Prefs {
         m[K.theme] = s.theme.name
         m[K.clearOnExit] = s.clearOnExit
         m[K.redirectNotice] = s.showRedirectNotice
+        m[K.restoreTabs] = s.restoreTabs
+        m[K.searchSuggest] = s.searchSuggest
+        m[K.darkPages] = s.darkPages
+        m[K.resumeVideos] = s.resumeVideos
     }
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, def: T): T =

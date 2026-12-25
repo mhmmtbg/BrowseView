@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -126,7 +129,7 @@ private fun SText(
     Text(
         text,
         color = Color.White,
-        style = TextStyle(fontSize = size, fontWeight = weight, shadow = TEXT_SHADOW),
+        style = androidx.compose.material3.LocalTextStyle.current.merge(TextStyle(fontSize = size, fontWeight = weight, shadow = TEXT_SHADOW)),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         softWrap = maxLines > 1,
@@ -165,16 +168,31 @@ private fun PBtn(
             .size(size)
             .focusRequester(fr)
             .clip(CircleShape)
-            .border(2.dp, if (focused) Color.White else Color.Transparent, CircleShape)
+            .background(if (focused) Color.White else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        SIcon(icon, iconSize)
-        if (overlayText != null) SText(overlayText, 9.sp, FontWeight.Bold)
+        if (focused) Icon(icon, null, tint = Color.Black, modifier = Modifier.size(iconSize)) else SIcon(icon, iconSize)
+        if (overlayText != null) {
+            if (focused) Text(overlayText, color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            else SText(overlayText, 9.sp, FontWeight.Bold)
+        }
         if (badge != null) {
             SText(badge, 10.sp, FontWeight.Bold, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp))
         }
     }
+}
+
+@Composable
+private fun PTextBtn(text: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Box(
+        Modifier.clip(RoundedCornerShape(18.dp))
+            .border(2.dp, if (focused) Color.White else Color(0x80FFFFFF), RoundedCornerShape(18.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) { SText(text, 14.sp, FontWeight.SemiBold) }
 }
 
 @Composable
@@ -251,6 +269,14 @@ private fun PlayerInner(act: PlayerActivity) {
         if (osd && panel == null && act.isPlaying) {
             delay(3000)
             if (System.currentTimeMillis() - lastInput >= 2900) osd = false
+        }
+    }
+    // Video bitince kontroller geri gelir
+    LaunchedEffect(act.ended) { if (act.ended) osd = true }
+    LaunchedEffect(act.resumedFrom) {
+        if (act.resumedFrom > 0) {
+            delay(8000)
+            act.resumedFrom = 0L
         }
     }
     // Geçici gösterge (sarma, ses, parlaklık) kısa süre sonra kaybolur
@@ -364,6 +390,9 @@ private fun PlayerInner(act: PlayerActivity) {
                 if (locked) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // Ekran kenarları sistem hareketlerine (geri, bildirim) ayrılmıştır
+                    val guard = 28.dp.toPx()
+                    if (down.position.x < guard || down.position.x > size.width - guard || down.position.y < guard) return@awaitEachGesture
                     var mode = 0
                     var total = Offset.Zero
                     val slop = viewConfiguration.touchSlop
@@ -497,7 +526,8 @@ private fun PlayerInner(act: PlayerActivity) {
                 )
                 // Üst: kapat, başlık, kilit
                 Row(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(horizontal = if (act.isTv) 32.dp else 10.dp, vertical = if (act.isTv) 18.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PBtn(Ico.Back, "Kapat", { act.finish() })
@@ -510,8 +540,16 @@ private fun PlayerInner(act: PlayerActivity) {
                 }
                 // Alt: zaman çubuğu, kontroller, seçenek simgeleri
                 Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout)
+                        .padding(horizontal = if (act.isTv) 40.dp else 18.dp, vertical = if (act.isTv) 20.dp else 10.dp),
                 ) {
+                    if (act.resumedFrom > 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+                            SText("${fmt(act.resumedFrom)} konumundan devam ediyor", 15.sp)
+                            Spacer(Modifier.width(10.dp))
+                            PTextBtn("Baştan başlat") { act.startOver(); position = 0L; touch() }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SText(fmt(position), 13.sp)
                         Spacer(Modifier.width(12.dp))
@@ -530,7 +568,7 @@ private fun PlayerInner(act: PlayerActivity) {
                             },
                         )
                         Spacer(Modifier.width(12.dp))
-                        SText(if (duration > 0) fmt(duration) else "Canlı", 13.sp)
+                        SText(if (duration > 0) "−" + fmt((duration - position).coerceAtLeast(0L)) else "Canlı", 13.sp)
                     }
                     Spacer(Modifier.height(4.dp))
                     val secLabel = prefs.seekSeconds.toString()
@@ -677,7 +715,7 @@ private fun SeekBar(
     ) {
         val h = if (focused) 5.dp else 3.dp
         Box(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(3.dp)).background(Color(0x66FFFFFF)))
-        Box(Modifier.fillMaxWidth(frac).height(h).clip(RoundedCornerShape(3.dp)).background(Color.White))
+        Box(Modifier.fillMaxWidth(frac).height(h).clip(RoundedCornerShape(3.dp)).background(UiC.video))
         Box(
             Modifier.offset(x = (maxWidth * frac) - (if (focused) 8.dp else 6.dp))
                 .size(if (focused) 16.dp else 12.dp).clip(CircleShape).background(Color.White),

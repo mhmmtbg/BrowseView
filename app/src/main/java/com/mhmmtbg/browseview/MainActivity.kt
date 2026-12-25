@@ -22,6 +22,7 @@ import android.view.WindowManager
 import android.graphics.PixelFormat
 import android.webkit.CookieManager
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -36,25 +37,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.mhmmtbg.browseview.browser.BrowserTab
 import com.mhmmtbg.browseview.browser.CursorController
 import com.mhmmtbg.browseview.browser.CursorView
+import com.mhmmtbg.browseview.adblock.AdBlocker
+import com.mhmmtbg.browseview.adblock.FilterEngine
+import com.mhmmtbg.browseview.browser.LinkTarget
 import com.mhmmtbg.browseview.browser.TabHost
 import com.mhmmtbg.browseview.browser.TabManager
+import com.mhmmtbg.browseview.browser.Titles
 import com.mhmmtbg.browseview.browser.UrlUtil
 import com.mhmmtbg.browseview.data.BrowserDb
 import com.mhmmtbg.browseview.data.CursorMode
 import com.mhmmtbg.browseview.data.Prefs
+import com.mhmmtbg.browseview.data.SessionStore
 import com.mhmmtbg.browseview.data.SpeedDial
 import com.mhmmtbg.browseview.data.VideoMode
 import com.mhmmtbg.browseview.player.PlayerActivity
 import com.mhmmtbg.browseview.ui.BarContent
 import com.mhmmtbg.browseview.ui.LoadingIndicator
 import com.mhmmtbg.browseview.ui.OverlayContent
+import com.mhmmtbg.browseview.ui.SettingsPage
 import com.mhmmtbg.browseview.ui.VideoChip
 import com.mhmmtbg.browseview.video.MediaCandidate
 import com.mhmmtbg.browseview.video.PageScripts
@@ -63,7 +72,7 @@ import kotlinx.coroutines.launch
 
 data class BlockedNotice(val url: String, val popup: Boolean, val at: Long)
 
-enum class Overlay { NONE, ADDRESS, TABS, SETTINGS, VIDEOS, EXIT, DIAL_EDIT, CRASH }
+enum class Overlay { NONE, MENU, LINK, ADDRESS, TABS, LIBRARY, SETTINGS, VIDEOS, NETLOG, EXIT, DIAL_EDIT, CRASH }
 
 class MainActivity : ComponentActivity(), TabHost {
 
@@ -80,6 +89,12 @@ class MainActivity : ComponentActivity(), TabHost {
     var crashReport by mutableStateOf<String?>(null)
     var addressText by mutableStateOf("")
     var editingDial by mutableStateOf<SpeedDial?>(null)
+    var settingsPage by mutableStateOf<SettingsPage?>(null)
+    var libraryHistory by mutableStateOf(true)
+    var linkTarget by mutableStateOf<LinkTarget?>(null)
+        private set
+    var findOpen by mutableStateOf(false)
+        private set
     var cursorOn by mutableStateOf(false)
         private set
     var chipMoveMode by mutableStateOf(false)
@@ -108,10 +123,16 @@ class MainActivity : ComponentActivity(), TabHost {
         if (!text.isNullOrBlank()) navigate(text)
     }
 
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val fileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data))
+        fileCallback = null
+    }
+
     val currentTab: BrowserTab? get() = if (::tabs.isInitialized) tabs.current else null
 
     val overlayNeeded: Boolean
-        get() = overlay != Overlay.NONE || (currentTab?.showingHome ?: true)
+        get() = overlay != Overlay.NONE || currentTab?.let { it.showingHome || it.error != null } ?: true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,8 +145,12 @@ class MainActivity : ComponentActivity(), TabHost {
             overlay = Overlay.CRASH
         }
 
-        val startUrl = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
-        tabs.newTab(startUrl, false)
+        val startUrl = intent?.takeIf { it.action == Intent.ACTION_VIEW && savedInstanceState == null }?.dataString
+        val saved = if (Prefs.current.restoreTabs) SessionStore.load(this) else null
+        val restored = saved?.let { tabs.restore(it) } ?: emptyList()
+        // Sistem kapattıysa aynı sayfadan, kullanıcı yeniden açtıysa ana ekrandan başla
+        val back = if (savedInstanceState != null) restored.getOrNull(saved?.current ?: -1) else null
+        if (back != null) tabs.select(back) else tabs.newTab(startUrl, false)
 
         cursorOn = when (Prefs.current.cursorMode) {
             CursorMode.ALWAYS -> true
@@ -141,6 +166,7 @@ class MainActivity : ComponentActivity(), TabHost {
                     cursor.enabled = cur && !ov
                     if (cur && !ov) cursor.centerIfNeeded()
                     if (!ov) currentTab?.webView?.requestFocus()
+                    if (ov) findOpen = false
                 }
         }
         lifecycleScope.launch {
@@ -175,8 +201,9 @@ class MainActivity : ComponentActivity(), TabHost {
             com.mhmmtbg.browseview.data.ThemeMode.SYSTEM -> !systemDark && !isTv
         }
         if (com.mhmmtbg.browseview.ui.C.light != light) com.mhmmtbg.browseview.ui.C.light = light
-        root.setBackgroundColor(if (light) 0xFFF3F4F6.toInt() else 0xFF111214.toInt())
-        window.decorView.setBackgroundColor(if (light) 0xFFF3F4F6.toInt() else 0xFF111214.toInt())
+        val bg = if (light) 0xFFF2F5F4.toInt() else 0xFF000000.toInt()
+        root.setBackgroundColor(bg)
+        window.decorView.setBackgroundColor(bg)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = light
             isAppearanceLightNavigationBars = light
@@ -212,7 +239,7 @@ class MainActivity : ComponentActivity(), TabHost {
 
     private fun applyBarCollapsed(collapsed: Boolean) {
         if (isTv) return
-        val hide = collapsed || imeOpen
+        val hide = (collapsed || imeOpen) && !findOpen
         val h = BAR_H.dpPx().toFloat()
         barView.animate().translationY(if (hide) h else 0f).setDuration(160).start()
         val lp = webContainer.layoutParams as FrameLayout.LayoutParams
@@ -226,7 +253,7 @@ class MainActivity : ComponentActivity(), TabHost {
     }
 
     override fun onPageScrolled(tab: BrowserTab, dy: Int, y: Int) {
-        if (isTv || tab !== currentTab) return
+        if (isTv || tab !== currentTab || findOpen) return
         if (System.currentTimeMillis() < ignoreScrollUntil) return
         if (y <= 0) {
             scrollAccum = 0
@@ -242,7 +269,7 @@ class MainActivity : ComponentActivity(), TabHost {
 
     private fun buildViews() {
         root = FrameLayout(this)
-        root.setBackgroundColor(0xFF111214.toInt())
+        root.setBackgroundColor(0xFF000000.toInt())
 
         webContainer = FrameLayout(this)
         // Telefon/tablet: adres çubuğu altta (tek elle kullanım); TV: üstte, sayfanın üzerinde açılır
@@ -298,8 +325,9 @@ class MainActivity : ComponentActivity(), TabHost {
             onTopEdge = { if (isTv && !barVisible) showBar(focus = false) },
             onMoved = { y ->
                 // İmleç çubuğun altına inince çubuğu kendiliğinden gizle
-                if (isTv && barVisible && !barHasFocus && y > dp(56 + 40)) barVisible = false
+                if (isTv && barVisible && !barHasFocus && y > dp(66 + 34)) barVisible = false
             },
+            onLongPress = { x, y -> currentTab?.linkAt(x, y) },
         )
         cursor.enabled = false
 
@@ -313,10 +341,24 @@ class MainActivity : ComponentActivity(), TabHost {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
-            // Klavye açıkken alttaki adres çubuğu yer kaplamasın
-            if (!isTv) imeOpen = ime.bottom > 0
-            WindowInsetsCompat.CONSUMED
+            if (isTv) {
+                // TV'de klavye açılınca sayfayı yeniden boyutlandırma: ağır siteler saniyelerce donuyordu.
+                // Klavye payı WebView'a iletilir; güncel WebView yalnızca görünür alanı kaydırır.
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsetsCompat.Builder(insets)
+                    .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.NONE)
+                    .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.NONE)
+                    .build()
+            } else {
+                if (customView != null) {
+                    v.setPadding(0, 0, 0, 0)
+                } else {
+                    v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+                }
+                // Klavye açıkken alttaki adres çubuğu yer kaplamasın
+                imeOpen = ime.bottom > 0
+                WindowInsetsCompat.CONSUMED
+            }
         }
     }
 
@@ -351,9 +393,80 @@ class MainActivity : ComponentActivity(), TabHost {
         if (isTv) barVisible = false
     }
 
-    fun goBack() {
-        val wv = currentTab?.webView ?: return
-        if (wv.canGoBack()) wv.goBack()
+    fun goBackOrHome() {
+        val wv = currentTab?.webView
+        if (wv != null && wv.canGoBack()) wv.goBack() else goHome()
+    }
+
+    /** Ana ekrandan, sekmede açık duran sayfaya dön. */
+    fun returnToPage() {
+        currentTab?.showingHome = false
+        tabs.attachCurrent()
+    }
+
+    fun toggleShield(tab: BrowserTab) {
+        val host = FilterEngine.hostOf(tab.url) ?: return
+        if (!Prefs.current.adBlock) {
+            Prefs.update { it.copy(adBlock = true) }
+            toast("Reklam engelleme açıldı")
+        } else {
+            AdBlocker.toggleWhitelist(host)
+            toast(if (AdBlocker.isWhitelisted(host)) "Bu sitede engelleme kapatıldı" else "Bu sitede engelleme açıldı")
+        }
+        tab.webView?.reload()
+    }
+
+    fun openLibrary(history: Boolean) {
+        libraryHistory = history
+        overlay = Overlay.LIBRARY
+    }
+
+    fun openFind() {
+        overlay = Overlay.NONE
+        barCollapsed = false
+        findOpen = true
+        if (isTv) barVisible = true
+        applyBarCollapsed(false)
+    }
+
+    fun closeFind() {
+        findOpen = false
+        currentTab?.webView?.clearMatches()
+        currentTab?.findTotal = 0
+        hideBar()
+        applyBarCollapsed(barCollapsed)
+    }
+
+    fun addToHome(url: String, title: String) {
+        BrowserDb.saveSpeedDial(null, url, Titles.clean(title).ifBlank { FilterEngine.hostOf(url)?.removePrefix("www.") ?: url })
+        toast("Ana ekrana eklendi")
+    }
+
+    fun share(url: String, title: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url).putExtra(Intent.EXTRA_SUBJECT, title)
+        runCatching { startActivity(Intent.createChooser(i, null)) }
+    }
+
+    fun copy(text: String) {
+        (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .setPrimaryClip(android.content.ClipData.newPlainText("BrowseView", text))
+        // Android 13+ kopyalamayı kendisi bildirir
+        if (Build.VERSION.SDK_INT < 33) toast("Kopyalandı")
+    }
+
+    fun openLink(url: String, background: Boolean, incognito: Boolean = currentTab?.incognito == true) {
+        overlay = Overlay.NONE
+        if (background) {
+            tabs.addBackground(url, incognito)
+            toast("Arka planda açıldı")
+        } else {
+            tabs.newTab(url, incognito)
+        }
+    }
+
+    fun downloadImage(url: String) {
+        val t = currentTab ?: return
+        onDownload(t, url, t.webView?.settings?.userAgentString ?: "", null, null)
     }
 
     fun goForward() {
@@ -379,6 +492,7 @@ class MainActivity : ComponentActivity(), TabHost {
 
     fun openTabs() {
         currentTab?.captureThumbnail()
+        settingsPage = null
         overlay = Overlay.TABS
     }
 
@@ -404,7 +518,7 @@ class MainActivity : ComponentActivity(), TabHost {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Aramak istediğinizi söyleyin")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Ne aramak istiyorsunuz?")
         }
         try {
             voiceLauncher.launch(i)
@@ -428,7 +542,8 @@ class MainActivity : ComponentActivity(), TabHost {
         c.origin?.takeIf { it.startsWith("http") }?.let { headers.putString("Origin", it) }
         if (!cookie.isNullOrEmpty()) headers.putString("Cookie", cookie)
         val title = c.pageTitle.ifBlank { t?.title ?: "" }.ifBlank { c.label }
-        startActivity(PlayerActivity.intent(this, c.url, c.kind.name, title, headers))
+        val page = c.pageUrl.ifEmpty { t?.url ?: "" }
+        startActivity(PlayerActivity.intent(this, c.url, c.kind.name, title, headers, page, t?.incognito == true))
         overlay = Overlay.NONE
     }
 
@@ -531,6 +646,59 @@ class MainActivity : ComponentActivity(), TabHost {
 
     // ================= TabHost =================
 
+    override fun onLinkMenu(tab: BrowserTab, target: LinkTarget) {
+        if (tab !== currentTab || overlay != Overlay.NONE) return
+        linkTarget = target
+        overlay = Overlay.LINK
+    }
+
+    override fun chooseFile(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+        fileCallback?.onReceiveValue(null)
+        fileCallback = callback
+        return try {
+            fileLauncher.launch(params.createIntent())
+            true
+        } catch (_: Exception) {
+            fileCallback = null
+            toast("Bu cihazda dosya seçici yok")
+            false
+        }
+    }
+
+    private var rendererGoneAt = 0L
+
+    override fun onRendererGone(tab: BrowserTab) {
+        if (tab !== currentTab || tab.showingHome) return
+        val now = System.currentTimeMillis()
+        // Üst üste oluyorsa sayfa bu cihaza ağır geliyordur; döngüye girmek yerine ana ekrana dön
+        if (now - rendererGoneAt < 20_000) {
+            tab.showingHome = true
+            toast("Sayfa belleğe sığmadı. Ana ekrana dönüldü.")
+        } else {
+            tabs.onTrimMemory()
+            root.post { if (tab === currentTab) tabs.attachCurrent() }
+            toast("Bellek doldu, sayfa yenileniyor")
+        }
+        rendererGoneAt = now
+    }
+
+    private fun immersive(on: Boolean) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            if (on) {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!isTv) {
+            requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
+
     override fun openInNewTab(url: String, from: BrowserTab) {
         tabs.newTab(url, from.incognito)
     }
@@ -556,6 +724,7 @@ class MainActivity : ComponentActivity(), TabHost {
         customContainer.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
         customContainer.visibility = View.VISIBLE
         barVisible = false
+        immersive(true)
     }
 
     override fun hideCustomView() {
@@ -563,6 +732,7 @@ class MainActivity : ComponentActivity(), TabHost {
         customContainer.removeView(v)
         customContainer.visibility = View.GONE
         customView = null
+        immersive(false)
         val cb = customCallback
         customCallback = null
         try {
@@ -596,6 +766,7 @@ class MainActivity : ComponentActivity(), TabHost {
     override fun onExternalIntent(intent: Intent): Boolean = try {
         intent.addCategory(Intent.CATEGORY_BROWSABLE)
         intent.component = null
+        intent.selector = null
         startActivity(intent)
         true
     } catch (_: Exception) {
@@ -709,7 +880,7 @@ class MainActivity : ComponentActivity(), TabHost {
         if (customView == null && !overlayNeeded) {
             val barFocused = barHasFocus && (barVisible || !isTv)
             if (barFocused) {
-                if (down && code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down && code == KeyEvent.KEYCODE_DPAD_DOWN && !findOpen) {
                     hideBar()
                     return true
                 }
@@ -734,8 +905,16 @@ class MainActivity : ComponentActivity(), TabHost {
             hideCustomView()
             return
         }
+        if (overlay == Overlay.SETTINGS && settingsPage != null && resources.configuration.screenWidthDp < 600) {
+            settingsPage = null
+            return
+        }
         if (overlay != Overlay.NONE) {
             overlay = Overlay.NONE
+            return
+        }
+        if (findOpen) {
+            closeFind()
             return
         }
         if (barVisible && isTv) {
@@ -747,12 +926,14 @@ class MainActivity : ComponentActivity(), TabHost {
             return
         }
         val t = currentTab ?: return
+        if (t.error != null) {
+            t.error = null
+            goBackOrHome()
+            return
+        }
         if (t.showingHome) {
-            if (t.webView != null && t.url.isNotEmpty()) {
-                t.showingHome = false
-            } else {
-                overlay = Overlay.EXIT
-            }
+            // Sayfaya dönüş düğmeyle; Geri burada her zaman çıkışı sorar (döngüye girmez)
+            overlay = Overlay.EXIT
             return
         }
         val wv = t.webView
@@ -780,6 +961,12 @@ class MainActivity : ComponentActivity(), TabHost {
             it.pauseTimers()
         }
         CookieManager.getInstance().flush()
+        saveSession()
+    }
+
+    private fun saveSession() {
+        val p = Prefs.current
+        if (!p.restoreTabs || (p.clearOnExit && isFinishing)) SessionStore.clear(this) else SessionStore.save(this, tabs.session())
     }
 
     /** Her dakika: 5 dakikadır kullanılmayan arka plan sekmelerini uyut. */

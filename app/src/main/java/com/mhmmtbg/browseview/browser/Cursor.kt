@@ -36,7 +36,7 @@ class CursorView(ctx: Context) : View(ctx) {
         color = Color.rgb(20, 22, 26); style = Paint.Style.STROKE; strokeWidth = 1.6f * d; strokeJoin = Paint.Join.ROUND
     }
     private val hl = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(76, 141, 255); style = Paint.Style.STROKE; strokeWidth = 2.5f * d
+        color = Color.rgb(44, 195, 180); style = Paint.Style.STROKE; strokeWidth = 2.5f * d
     }
     private val arrow = Path()
 
@@ -87,6 +87,8 @@ class CursorController(
     private val webView: () -> WebView?,
     private val onTopEdge: () -> Unit,
     private val onMoved: (Float) -> Unit = {},
+    /** OK'a uzun basıldı (WebView koordinatları). */
+    private val onLongPress: (Float, Float) -> Unit = { _, _ -> },
 ) {
     private val d = root.resources.displayMetrics.density
     private var left = false
@@ -112,9 +114,30 @@ class CursorController(
             if (!value) {
                 left = false; right = false; up = false; down = false
                 view.highlight = null
+                view.removeCallbacks(longPress)
+                view.removeCallbacks(idleHide)
             }
             view.visibility = if (value) View.VISIBLE else View.GONE
+            if (value) wake()
         }
+
+    /** Video izlerken imleç ekranda durmasın: 5 sn dokunulmazsa gizlenir, ilk tuşta geri gelir. */
+    private val idleHide = Runnable { if (enabled) view.visibility = View.INVISIBLE }
+    private fun wake() {
+        if (view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
+        view.removeCallbacks(idleHide)
+        view.postDelayed(idleHide, 5000)
+    }
+
+    private var okDown = false
+    private val longPress = Runnable {
+        if (okDown) {
+            okDown = false
+            val wv = webView()
+            val p = wv?.let { webPoint(it) }
+            if (p != null) onLongPress(p.first, p.second)
+        }
+    }
 
     fun centerIfNeeded() {
         if (view.cx <= 0f && view.cy <= 0f && view.width > 0) {
@@ -128,13 +151,22 @@ class CursorController(
     fun handleKey(e: KeyEvent): Boolean {
         if (!enabled) return false
         val isDown = e.action == KeyEvent.ACTION_DOWN
+        wake()
         when (e.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> left = isDown
             KeyEvent.KEYCODE_DPAD_RIGHT -> right = isDown
             KeyEvent.KEYCODE_DPAD_UP -> up = isDown
             KeyEvent.KEYCODE_DPAD_DOWN -> down = isDown
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
-                if (isDown && e.repeatCount == 0) click()
+                // Kısa basış tıklar, uzun basış bağlantı menüsünü açar
+                if (isDown && e.repeatCount == 0) {
+                    okDown = true
+                    view.postDelayed(longPress, 550)
+                } else if (!isDown) {
+                    view.removeCallbacks(longPress)
+                    if (okDown) click()
+                    okDown = false
+                }
                 return true
             }
             else -> return false
@@ -146,6 +178,7 @@ class CursorController(
         }
         if (anyPressed() && !running) {
             running = true
+            lastFrameNs = 0L
             choreographer.postFrameCallback(frame)
         }
         if (!anyPressed()) {
@@ -162,12 +195,17 @@ class CursorController(
                 running = false
                 return
             }
-            step(nudge = false)
+            // Hız kare sayısından bağımsız: 120 Hz ekranda da aynı
+            val dt = if (lastFrameNs == 0L) 1f else ((frameTimeNanos - lastFrameNs) / 16_666_667f).coerceIn(0.25f, 3f)
+            lastFrameNs = frameTimeNanos
+            step(nudge = false, dt = dt)
             choreographer.postFrameCallback(this)
         }
     }
 
-    private fun step(nudge: Boolean) {
+    private var lastFrameNs = 0L
+
+    private fun step(nudge: Boolean, dt: Float = 1f) {
         val held = SystemClock.uptimeMillis() - holdStart
         // Kısa basış: tek, küçük ve hassas adım. Basılı tutunca 0,25 sn sonra yavaşça başlar
         // ve kademeli hızlanır; böylece hedefin üstünde durmak kolaylaşır.
@@ -179,7 +217,7 @@ class CursorController(
             val t = held - HOLD_DELAY_MS
             if (t <= 0) return
             val ramp = (t / RAMP_MS.toFloat()).coerceIn(0f, 1f)
-            (1.2f * d) + (maxV - 1.2f * d) * ramp * ramp
+            ((1.2f * d) + (maxV - 1.2f * d) * ramp * ramp) * dt
         }
         var dx = 0f
         var dy = 0f

@@ -22,6 +22,12 @@ object UrlUtil {
         return search(t, searchTemplate)
     }
 
+    /** Girdi arama değil de adres gibi mi görünüyor? */
+    fun looksLikeAddress(input: String): Boolean {
+        val t = input.trim()
+        return t.startsWith("http://") || t.startsWith("https://") || (!t.contains(' ') && (DOMAIN_RE.matches(t) || IP_RE.matches(t)))
+    }
+
     fun search(q: String, template: String): String =
         template.replace("%s", URLEncoder.encode(q, "UTF-8"))
 

@@ -12,11 +12,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -32,8 +35,16 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import com.mhmmtbg.browseview.browser.Titles
+import com.mhmmtbg.browseview.data.BrowserDb
+import com.mhmmtbg.browseview.data.Prefs
 import com.mhmmtbg.browseview.video.MediaDetector
 import com.mhmmtbg.browseview.video.MediaKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Dahili video oynatıcı (Media3/ExoPlayer). Tarayıcıdan gelen Referer/Origin/Cookie/User-Agent
@@ -49,6 +60,7 @@ class PlayerActivity : ComponentActivity() {
     var isPlaying by mutableStateOf(false)
     var isBuffering by mutableStateOf(true)
     var errorText by mutableStateOf<String?>(null)
+    var ended by mutableStateOf(false)
     var tracksVersion by mutableIntStateOf(0)
     var title by mutableStateOf("")
     var inPip by mutableStateOf(false)
@@ -115,9 +127,25 @@ class PlayerActivity : ComponentActivity() {
             .build()
     }
 
+    /** Android 12+: ana ekrana dönüş hareketinde küçük pencereye akıcı geçiş. */
+    private fun updatePip() {
+        if (android.os.Build.VERSION.SDK_INT < 31 || !canPip()) return
+        try {
+            val f = player?.videoFormat
+            val ratio = ((f?.width?.takeIf { it > 0 } ?: 16).toFloat() / (f?.height?.takeIf { it > 0 } ?: 9)).coerceIn(0.42f, 2.39f)
+            setPictureInPictureParams(
+                android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(android.util.Rational((ratio * 1000).toInt(), 1000))
+                    .setAutoEnterEnabled(isPlaying)
+                    .build(),
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (canPip() && player?.isPlaying == true) {
+        if (android.os.Build.VERSION.SDK_INT < 31 && canPip() && player?.isPlaying == true) {
             try {
                 enterPictureInPictureMode(pipParams())
             } catch (_: Exception) {
@@ -131,6 +159,14 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private var mediaItem: MediaItem? = null
+    private var session: MediaSession? = null
+    private var page = ""
+    private var incognito = false
+    private var savedParams: androidx.media3.common.TrackSelectionParameters? = null
+    /** Oynatıcı bellekten bırakıldığında kalınan yer (-1: ilk açılış). */
+    private var stoppedAt = -1L
+    /** "Kaldığınız yerden" bildirimi için; 0 ise gösterilmez. */
+    var resumedFrom by mutableLongStateOf(0L)
 
     private val subtitlePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) addExternalSubtitle(uri)
@@ -144,17 +180,61 @@ class PlayerActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        title = intent.getStringExtra(EXTRA_TITLE) ?: ""
-        createPlayer()
+        readIntent()
         setContent { PlayerScreen(this) }
+        // Konumu düzenli kaydet: TV'de uygulama ansızın kapatılsa da kaldığı yer bilinir
+        lifecycleScope.launch {
+            while (true) {
+                delay(10_000)
+                if (isPlaying) savePosition()
+            }
+        }
+    }
+
+    private fun readIntent() {
+        title = Titles.clean(intent.getStringExtra(EXTRA_TITLE) ?: "")
+        page = intent.getStringExtra(EXTRA_PAGE) ?: ""
+        incognito = intent.getBooleanExtra(EXTRA_PRIVATE, false)
+        resumedFrom = 0L
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (player != null) return
+        if (stoppedAt >= 0) {
+            createPlayer(stoppedAt)
+            return
+        }
+        lifecycleScope.launch {
+            val at = if (page.isEmpty() || incognito || !Prefs.current.resumeVideos) 0L
+            else withContext(Dispatchers.IO) { runCatching { BrowserDb.playbackPos(page) }.getOrDefault(0L) }
+            if (player == null && !isFinishing) {
+                createPlayer(at)
+                resumedFrom = at
+            }
+        }
+    }
+
+    private fun savePosition() {
+        val p = player ?: return
+        if (incognito || page.isEmpty() || p.duration <= 0 || errorText != null) return
+        BrowserDb.savePlayback(page, title, p.currentPosition, p.duration)
+    }
+
+    fun startOver() {
+        player?.seekTo(0)
+        resumedFrom = 0L
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        title = intent.getStringExtra(EXTRA_TITLE) ?: ""
+        savePosition()
         releasePlayer()
-        createPlayer()
+        savedParams = null
+        stoppedAt = 0L
+        readIntent()
+        createPlayer(0L)
     }
 
     private fun headersFrom(intent: Intent): Map<String, String> {
@@ -164,7 +244,7 @@ class PlayerActivity : ComponentActivity() {
         return m
     }
 
-    private fun createPlayer() {
+    private fun createPlayer(startAt: Long) {
         val url = intent.getStringExtra(EXTRA_URL) ?: run { finish(); return }
         val kind = runCatching { MediaKind.valueOf(intent.getStringExtra(EXTRA_KIND) ?: "") }.getOrNull()
         val headers = headersFrom(intent)
@@ -192,6 +272,12 @@ class PlayerActivity : ComponentActivity() {
         val p = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setLoadControl(loadControl)
+            // Başka uygulamanın sesi duraklatılır; kulaklık çıkınca video da durur
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
             .build()
 
         val mime = when (kind) {
@@ -215,10 +301,13 @@ class PlayerActivity : ComponentActivity() {
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                updatePip()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                ended = state == Player.STATE_ENDED
+                if (ended) savePosition()
                 if (state == Player.STATE_READY) errorText = null
             }
 
@@ -240,14 +329,16 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         })
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+        p.trackSelectionParameters = savedParams ?: p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage("tr")
             .setPreferredTextLanguage("tr")
             .build()
-        p.setMediaItem(item)
+        if (startAt > 0) p.setMediaItem(item, startAt) else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
         player = p
+        // Kumanda/kulaklık tuşları, bildirim ve "resim içinde resim" kontrolleri
+        session = MediaSession.Builder(this, p).setId("bv" + System.nanoTime()).build()
     }
 
     fun retry() {
@@ -300,8 +391,17 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        player?.pause()
-        if (isFinishing) releasePlayer()
+        savePosition()
+        // TV'de donanım çözücüsü ve ~50 MB tampon arka planda tutulmaz; dönünce aynı yerden kurulur
+        if (isTv || isFinishing) {
+            player?.let {
+                stoppedAt = it.currentPosition
+                savedParams = it.trackSelectionParameters
+            }
+            releasePlayer()
+        } else {
+            player?.pause()
+        }
     }
 
     override fun onDestroy() {
@@ -310,6 +410,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun releasePlayer() {
+        session?.release()
+        session = null
         player?.release()
         player = null
     }
@@ -319,12 +421,16 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_KIND = "kind"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_HEADERS = "headers"
+        private const val EXTRA_PAGE = "page"
+        private const val EXTRA_PRIVATE = "private"
 
-        fun intent(ctx: Context, url: String, kind: String, title: String, headers: Bundle): Intent =
+        fun intent(ctx: Context, url: String, kind: String, title: String, headers: Bundle, page: String, incognito: Boolean): Intent =
             Intent(ctx, PlayerActivity::class.java)
                 .putExtra(EXTRA_URL, url)
                 .putExtra(EXTRA_KIND, kind)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_HEADERS, headers)
+                .putExtra(EXTRA_PAGE, page)
+                .putExtra(EXTRA_PRIVATE, incognito)
     }
 }
