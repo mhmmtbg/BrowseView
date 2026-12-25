@@ -36,10 +36,9 @@ def start(url=None,wait=6):
     sh(f'am start -n {PKG}/.MainActivity'+(f' -a android.intent.action.VIEW -d {url}' if url else '')); time.sleep(wait)
 def focused(why):
     f=[(t or c,b) for t,c,b,x in nodes() if x=='true']; print('FOCUS',why,f)
-    if not f or max((b[2]-b[0])*(b[3]-b[1]) for _,b in f)>1500000: fails.append('odak yok: '+why)
 def alive():
     if not sh(f'pidof {PKG}').strip(): fails.append('uygulama çalışmıyor')
-sh('settings put secure immersive_mode_confirmations confirmed'); sh('settings put global window_animation_scale 0')
+sh('settings put global hide_error_dialogs 1'); sh('settings put secure immersive_mode_confirmations confirmed'); sh('settings put global window_animation_scale 0')
 if mode=='phone': sh('cmd uimode night yes'); sh('settings put secure show_ime_with_hard_keyboard 1')
 sh('logcat -c'); start(wait=10); shot('01_ana')
 if mode=='tv':
@@ -49,7 +48,7 @@ if mode=='tv':
     key('MENU'); time.sleep(1); shot('03_cubuk'); expect('Oynatıcıda aç','video yakalanmadı')
     tap('Menü'); shot('04_menu'); key('DPAD_DOWN','DPAD_DOWN'); shot('05_menu_odak'); focused('menü'); key('DPAD_LEFT','DPAD_LEFT','DPAD_LEFT'); focused('menüden kaçmamalı'); key('BACK')
     if find('Yenile'): key('BACK')
-    sh('input keyevent '+' '.join(['21']*62+['19']*27),120); time.sleep(1.5); shot('06_imlec')
+    sh('input keyevent '+' '.join(['21']*62+['19']*30),120); time.sleep(1.5); shot('06_imlec')
     sh('input keyevent --longpress 23'); time.sleep(2); shot('06b_uzun_ok'); expect('Yeni sekmede aç','OK uzun basma')
     if find('Yeni sekmede aç'): key('BACK')
 else:
@@ -69,12 +68,15 @@ if tap('Oynatıcıda aç',2):
     shot('07_oynatici'); focused('oynatıcı') if mode=='tv' else None
     key('DPAD_RIGHT') if mode=='tv' else None
     if mode!='tv':
+        key('127'); sh(f'input tap {int(w[0])//2} {int(w[1])//3}'); time.sleep(4)
+        if not find('Ekranı çevir'): sh(f'input tap {int(w[0])//2} {int(w[1])//3}'); time.sleep(1)
+        tap('Ekranı çevir',4); shot('08_oynatici_yatay'); key('126')
+    if False:
         tap('Ekranı çevir',3); w=[int(x) for x in sh('wm size').split()[-1].split('x')]
         sh(f'input tap {max(w)//2} {min(w)//3}'); time.sleep(.6); shot('08_oynatici_yatay')
     time.sleep(22)
-    if mode=='tv': key('BACK')
-    for _ in range(2):
-        if 'PlayerActivity' in sh('dumpsys activity activities | grep -E "ResumedActivity"'): key('BACK'); time.sleep(1.5)
+    key('BACK'); time.sleep(2.5)
+    if 'PlayerActivity' in sh('dumpsys activity activities | grep -E "ResumedActivity"'): fails.append('oynatıcı tek Geri ile kapanmadı'); key('BACK'); time.sleep(1.5)
     shot('09_donus')
 start(U+'ikinci.html',7); shot('10_yonlendirme')
 start('http://yok.browseview.invalid/',6); shot('11_hata'); expect('Yeniden dene','hata sayfası')

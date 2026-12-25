@@ -215,6 +215,13 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** Compose ilk Geri'yi "odaktan çık" sayıp yutuyor; doğrudan ilet ki tek basış yetsin. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode != android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+        return true
+    }
+
     private fun savePosition() {
         val p = player ?: return
         if (incognito || page.isEmpty() || p.duration <= 0 || errorText != null) return
