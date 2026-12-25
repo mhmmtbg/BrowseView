@@ -15,6 +15,11 @@ import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebResourceError
+import android.net.http.SslError
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -28,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.mhmmtbg.browseview.adblock.AdBlocker
@@ -40,7 +46,6 @@ import com.mhmmtbg.browseview.video.PageScripts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
-import java.io.File
 
 /** Sekmenin Activity ile konuştuğu arayüz. */
 interface TabHost {
@@ -57,9 +62,20 @@ interface TabHost {
     fun onNavigationBlocked(tab: BrowserTab, url: String, popup: Boolean)
     /** Sayfadaki bir video oynatılmaya başladı (otomatik mod için). */
     fun onPagePlay(tab: BrowserTab)
+    /** Bağlantı ya da görsele uzun basıldı. */
+    fun onLinkMenu(tab: BrowserTab, target: LinkTarget)
+    fun chooseFile(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
+    /** Sistem, sayfa işleyicisini bellek için kapattı; görünür sekme yeniden kurulmalı. */
+    fun onRendererGone(tab: BrowserTab)
     /** Sayfa kaydırıldı (telefonda adres çubuğunu gizleyip göstermek için). */
     fun onPageScrolled(tab: BrowserTab, dy: Int, y: Int)
 }
+
+/** Uzun basılan öğe. */
+data class LinkTarget(val url: String?, val title: String, val image: String?)
+
+/** Ana sayfa yüklenemedi: [ssl] ise bağlantı güvenli değil. */
+data class PageError(val url: String, val code: Int, val ssl: Boolean, val at: Long)
 
 /**
  * Tek bir sekme. WebView'ı uyutulduğunda (hibernate) yok edilir; durum Bundle'da saklanır
@@ -77,6 +93,14 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     var thumbnail by mutableStateOf<ImageBitmap?>(null)
     val media = mutableStateListOf<MediaCandidate>()
 
+    var error by mutableStateOf<PageError?>(null)
+    /** Bu sekmede masaüstü sürümü isteniyor. */
+    var desktop by mutableStateOf(false)
+        private set
+    /** Sayfada bul: etkin eşleşme / toplam. */
+    var findActive by mutableIntStateOf(0)
+    var findTotal by mutableIntStateOf(0)
+
     var lastActive = System.currentTimeMillis()
     var autoOpenedForPage = false
     var webView: WebView? = null
@@ -93,8 +117,58 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     /** Sayfa ilk kez yüklendi mi (sonraki betik yönlendirmeleri şüphelidir). */
     @Volatile private var pageLoaded = false
 
-    /** Gerçekten bir web sayfası gösteriliyor mu (yalnızca boş/ana ekran değil). */
-    val hasPage: Boolean get() = webView != null || isHibernated
+    /** Gösterilecek bir web sayfası var mı (uyutulmuş ya da oturumdan gelen dahil). */
+    val hasPage: Boolean get() = url.isNotEmpty()
+
+    /** Kayıtlı oturumdan: seçilene kadar yüklenmez. */
+    fun restoreFrom(u: String, t: String) {
+        url = u
+        title = t
+        showingHome = false
+    }
+
+    /** Sistem işleyiciyi öldürdü: WebView artık kullanılamaz, adres korunur. */
+    private fun onRendererGone() {
+        val wv = webView ?: return
+        webView = null
+        savedState = null
+        loading = false
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        wv.destroy()
+        host.onRendererGone(this)
+    }
+
+    fun setDesktopMode(on: Boolean) {
+        desktop = on
+        applySettings()
+        webView?.reload()
+    }
+
+    private fun userAgent(): String =
+        UserAgents.forMode(host.context, if (desktop) com.mhmmtbg.browseview.data.UaMode.DESKTOP else Prefs.current.uaMode)
+
+    private fun hostTitle(u: String) = FilterEngine.hostOf(u)?.removePrefix("www.") ?: u
+
+    fun retry() {
+        val u = error?.url ?: url
+        error = null
+        load(u)
+    }
+
+    /** İmlecin altındaki bağlantı/görsel (TV'de OK'a uzun basınca). */
+    fun linkAt(x: Float, y: Float) {
+        val wv = webView ?: return
+        wv.evaluateJavascript(PageScripts.linkAt(x, y, wv.width)) { res ->
+            try {
+                if (res == null || res == "null") return@evaluateJavascript
+                val o = JSONObject(JSONArray("[$res]").getString(0))
+                val u = o.optString("u").ifEmpty { null }
+                val i = o.optString("i").ifEmpty { null }
+                if (u != null || i != null) host.onLinkMenu(this, LinkTarget(u, o.optString("t"), i))
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     /** Tanılama için son ağ istekleri (en yeni başta). */
     private val netLog = ArrayDeque<NetEntry>()
@@ -129,6 +203,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
 
     fun load(u: String) {
         url = u
+        error = null
         showingHome = false
         pageHost = FilterEngine.hostOf(u)
         // Sayfa yanıt vermeden önce de yükleme göstergesi hemen görünsün
@@ -182,11 +257,23 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
 
     fun applySettings() {
         val wv = webView ?: return
-        currentUa = UserAgents.forMode(host.context, Prefs.current.uaMode, host.isTv)
-        wv.settings.userAgentString = currentUa
+        val ua = userAgent()
+        if (ua != currentUa) {
+            currentUa = ua
+            wv.settings.userAgentString = ua
+        }
+        applyDarkening(wv)
+    }
+
+    private fun applyDarkening(wv: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, Prefs.current.darkPages)
+        }
     }
 
     fun captureThumbnail() {
+        // TV'deki sekme listesi önizleme göstermez; boşuna yazılımsal çizim yapma
+        if (host.isTv) return
         val wv = webView ?: return
         if (wv.width <= 0 || wv.height <= 0 || showingHome) return
         try {
@@ -222,7 +309,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         if (MediaDetector.isLikelyAd(c.url, c.durationSec)) return
         if (AdBlocker.shouldBlock(c.url, pageHost)) return
         media.add(c)
-        media.sortByDescending { MediaDetector.priority(it) }
+        // Aynı belgede sayfa değiştiren sitelerde (YouTube vb.) eski sayfanın videoları sona kalsın
+        media.sortWith(compareByDescending<MediaCandidate> { it.pageUrl == pageUrl }.thenByDescending { MediaDetector.priority(it) })
         host.onMediaFound(this, c)
     }
 
@@ -253,7 +341,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             allowFileAccess = false
             allowContentAccess = false
-            currentUa = UserAgents.forMode(ctx, Prefs.current.uaMode, host.isTv)
+            currentUa = userAgent()
             userAgentString = currentUa
             if (incognito) {
                 cacheMode = WebSettings.LOAD_NO_CACHE
@@ -261,6 +349,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
                 saveFormData = false
             }
         }
+        applyDarkening(wv)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
 
@@ -275,6 +364,11 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         }
 
         wv.setOnScrollChangeListener { _, _, y, _, oldY -> host.onPageScrolled(this, y - oldY, y) }
+        wv.setFindListener { active, total, _ ->
+            findActive = if (total > 0) active + 1 else 0
+            findTotal = total
+        }
+        if (!host.isTv) wv.setOnLongClickListener { onLongPress(wv) }
         wv.webViewClient = Client()
         wv.webChromeClient = Chrome()
         // Görünür sekmenin işleyicisi öncelikli; arka plandakiler sistemce düşürülebilir
@@ -288,6 +382,27 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             }
         }
         return wv
+    }
+
+    private fun onLongPress(wv: WebView): Boolean {
+        val hit = wv.hitTestResult
+        return when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val msg = Handler(Looper.getMainLooper()) { m ->
+                    val u = m.data.getString("url")
+                    val img = m.data.getString("src")
+                    if (u != null || img != null) host.onLinkMenu(this, LinkTarget(u, m.data.getString("title")?.trim() ?: "", img))
+                    true
+                }.obtainMessage()
+                wv.requestFocusNodeHref(msg)
+                true
+            }
+            WebView.HitTestResult.IMAGE_TYPE -> {
+                hit.extra?.let { host.onLinkMenu(this, LinkTarget(null, "", it)) }
+                true
+            }
+            else -> false
+        }
     }
 
     /** JS -> Kotlin köprüsü (tüm çerçevelerde erişilebilir; yalnızca zararsız yöntemler). */
@@ -405,7 +520,11 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
                 return false
             }
             if (scheme == "about" || scheme == "data" || scheme == "blob" || scheme == "javascript") return false
-            // intent://, market://, tel: vb.
+            // intent://, market://, tel: vb. — yalnızca kullanıcı dokunduysa; reklamlar mağazayı kendiliğinden açamasın
+            if (!request.hasGesture()) {
+                blockedCount++
+                return true
+            }
             try {
                 if (scheme == "intent") {
                     val intent = Intent.parseUri(u, Intent.URI_INTENT_SCHEME)
@@ -431,6 +550,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
                 synchronized(probed) { probed.clear() }
                 synchronized(netLog) { netLog.clear() }
             }
+            // Hata bildirimi ile hata sayfasının kendi başlangıcı art arda gelir; hatayı hemen silme
+            error?.let { if (it.url != u || System.currentTimeMillis() - it.at > 800) error = null }
             url = u
             pageUrl = u
             pageHost = newHost
@@ -446,17 +567,42 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             if (!u.startsWith("about:")) pageLoaded = true
             url = u
             pageUrl = u
-            title = view.title ?: title
+            // Hata sayfasının "Webpage not available" başlığı sekmeye ve geçmişe yazılmasın
+            title = if (error != null) hostTitle(u) else view.title ?: title
             pageTitle = title
             updateNav(view)
             if (!docStartScript) view.evaluateJavascript(PageScripts.BOOTSTRAP, null)
-            if (!incognito) BrowserDb.addHistory(u, title)
+            if (desktop) view.evaluateJavascript(PageScripts.DESKTOP_VIEWPORT, null)
+            if (!incognito) main.postDelayed({ if (error == null && url == u) BrowserDb.addHistory(u, title) }, 400)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, e: WebResourceError) {
+            if (!request.isForMainFrame) return
+            loading = false
+            error = PageError(request.url.toString(), e.errorCode, false, System.currentTimeMillis())
+            title = hostTitle(url)
+        }
+
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, e: SslError) {
+            handler.cancel()
+            // Alt kaynaklar da buraya düşer; yalnızca sayfanın kendisi için hata göster
+            if (FilterEngine.hostOf(e.url) == FilterEngine.hostOf(url) && (loading || pageUrl != e.url) && !pageLoaded) {
+                loading = false
+                error = PageError(url, e.primaryError, true, System.currentTimeMillis())
+            }
+        }
+
+        /** Ele alınmazsa Android tüm uygulamayı kapatır; düşük RAM'li TV'lerde sık görülür. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (view === webView) onRendererGone() else runCatching { view.destroy() }
+            return true
         }
 
         override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
             if (u != url && !u.startsWith("about:")) {
                 url = u
                 pageUrl = u
+                autoOpenedForPage = false
             }
             updateNav(view)
         }
@@ -468,7 +614,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         }
 
         override fun onReceivedTitle(view: WebView, t: String?) {
-            if (!t.isNullOrBlank()) {
+            if (!t.isNullOrBlank() && error == null) {
                 title = t
                 pageTitle = t
             }
@@ -479,6 +625,14 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             if (icon == null || incognito) return
             Favicons.save(host.context, h, icon)
         }
+
+        override fun onReceivedTouchIconUrl(view: WebView, u: String, precomposed: Boolean) {
+            val h = pageHost ?: return
+            if (!incognito) Favicons.fetchTouchIcon(host.context, h, u)
+        }
+
+        override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
+            host.chooseFile(cb, params)
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (!isUserGesture && Prefs.current.blockPopups) {
@@ -533,23 +687,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     }
 }
 
-/** Site simgelerini dosya önbelleğinde tutar. */
-object Favicons {
-    fun file(ctx: Context, host: String): File =
-        File(File(ctx.filesDir, "favicons").apply { mkdirs() }, host.removePrefix("www.") + ".png")
-
-    fun save(ctx: Context, host: String, bmp: Bitmap) {
-        Thread {
-            try {
-                file(ctx, host).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            } catch (_: Exception) {
-            }
-        }.start()
-    }
-}
-
 object UserAgents {
-    fun forMode(ctx: Context, mode: com.mhmmtbg.browseview.data.UaMode, isTv: Boolean): String {
+    fun forMode(ctx: Context, mode: com.mhmmtbg.browseview.data.UaMode): String {
         val def = try {
             WebSettings.getDefaultUserAgent(ctx)
         } catch (_: Exception) {

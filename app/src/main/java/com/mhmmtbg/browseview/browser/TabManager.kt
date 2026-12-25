@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mhmmtbg.browseview.data.Prefs
+import com.mhmmtbg.browseview.data.SavedSession
+import com.mhmmtbg.browseview.data.SavedTab
 
 /**
  * Sekmeleri yönetir. Aynı anda yalnızca [Prefs.maxLiveTabs] kadar WebView bellekte
@@ -17,6 +19,35 @@ class TabManager(private val host: TabHost, private val container: FrameLayout) 
     var current by mutableStateOf<BrowserTab?>(null)
         private set
     private var nextId = 1L
+    private val closed = ArrayDeque<SavedTab>()
+    var closedCount by mutableStateOf(0)
+        private set
+
+    private fun remember(t: BrowserTab) {
+        if (t.incognito || t.url.isEmpty()) return
+        closed.addLast(SavedTab(t.url, t.title))
+        while (closed.size > 15) closed.removeFirst()
+        closedCount = closed.size
+    }
+
+    fun reopenClosed() {
+        val s = closed.removeLastOrNull() ?: return
+        closedCount = closed.size
+        newTab(s.url, false)
+    }
+
+    /** Kaydedilecek oturum (gizli ve boş sekmeler hariç). */
+    fun session(): SavedSession {
+        val keep = tabs.filter { !it.incognito && it.url.isNotEmpty() }
+        return SavedSession(keep.map { SavedTab(it.url, it.title) }, keep.indexOf(current))
+    }
+
+    /** Oturumdaki sekmeleri yüklemeden ekler. */
+    fun restore(s: SavedSession): List<BrowserTab> {
+        val list = s.tabs.map { st -> BrowserTab(nextId++, false, host).also { it.restoreFrom(st.url, st.title) } }
+        tabs.addAll(0, list)
+        return list
+    }
 
     fun newTab(url: String?, incognito: Boolean): BrowserTab {
         val t = BrowserTab(nextId++, incognito, host)
@@ -29,6 +60,13 @@ class TabManager(private val host: TabHost, private val container: FrameLayout) 
             attachCurrent()
         }
         return t
+    }
+
+    /** Seçmeden ekler; sayfa sekmeye geçilince yüklenir (TV'de bellek için). */
+    fun addBackground(url: String, incognito: Boolean) {
+        val t = BrowserTab(nextId++, incognito, host)
+        t.restoreFrom(url, "")
+        tabs.add((tabs.indexOf(current) + 1).coerceIn(0, tabs.size), t)
     }
 
     fun select(t: BrowserTab) {
@@ -47,8 +85,7 @@ class TabManager(private val host: TabHost, private val container: FrameLayout) 
     /** Geçerli sekmenin WebView'ını kapsayıcıya yerleştirir. */
     fun attachCurrent() {
         val t = current ?: return
-        val needsView = t.webView != null || t.isHibernated || t.url.isNotEmpty()
-        if (!needsView) {
+        if (!t.hasPage) {
             container.removeAllViews()
             return
         }
@@ -66,6 +103,7 @@ class TabManager(private val host: TabHost, private val container: FrameLayout) 
         if (idx < 0) return
         val wasCurrent = t === current
         tabs.removeAt(idx)
+        remember(t)
         t.destroy()
         if (wasCurrent) {
             current = null
@@ -81,7 +119,7 @@ class TabManager(private val host: TabHost, private val container: FrameLayout) 
         val all = tabs.toList()
         tabs.clear()
         current = null
-        all.forEach { it.destroy() }
+        all.forEach { remember(it); it.destroy() }
         container.removeAllViews()
         newTab(null, false)
     }

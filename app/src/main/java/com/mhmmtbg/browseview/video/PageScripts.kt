@@ -248,6 +248,18 @@ object PageScripts {
 })($xPx, $yPx, $viewWidthPx, $radiusPx);
 """
 
+    /** Verilen noktadaki bağlantı ve görsel: {u,t,i} */
+    fun linkAt(xPx: Float, yPx: Float, viewWidthPx: Int): String = """
+(function(X,Y,VW){
+  var k = window.innerWidth / VW; var e = document.elementFromPoint(X * k, Y * k); if (!e) return '{}';
+  var a = e.closest ? e.closest('a[href]') : null; var i = e.tagName === 'IMG' ? e : (a ? a.querySelector('img') : null);
+  return JSON.stringify({u: a && /^http/.test(a.href) ? a.href : '', t: a ? (a.innerText || a.title || '').trim().slice(0, 120) : '', i: i ? (i.currentSrc || i.src || '') : ''});
+})($xPx, $yPx, $viewWidthPx);
+"""
+
+    /** Masaüstü sürümü: mobil "viewport" etiketini geniş ekrana çevirir. */
+    const val DESKTOP_VIEWPORT = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}m.content='width=1200';})();"
+
     /** İmlecin altındaki kaydırılabilir öğeyi (yoksa sayfayı) kaydırır. Piksel cinsinden. */
     fun scrollAt(xPx: Float, yPx: Float, viewWidthPx: Int, dx: Int, dy: Int): String = """
 (function(X,Y,VW,DX,DY){

@@ -23,4 +23,10 @@ class UrlUtilTest {
     @Test fun display() {
         assertEquals("example.com/a", UrlUtil.display("https://www.example.com/a/"))
     }
+
+    @Test fun addressDetection() {
+        assertEquals(true, UrlUtil.looksLikeAddress("trtizle.com"))
+        assertEquals(false, UrlUtil.looksLikeAddress("hava durumu ankara"))
+        assertEquals(false, UrlUtil.looksLikeAddress("kedi"))
+    }
 }

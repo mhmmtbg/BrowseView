@@ -44,6 +44,15 @@ object AdBlocker {
 
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
+        // Küçük gömülü liste hemen hazır olsun: ilk açılan sayfa da korunur
+        scope.launch {
+            val e = FilterEngine()
+            loadBuiltin(e)
+            if (_ruleCount.value == 0) {
+                engine = e
+                _ruleCount.value = e.ruleCount
+            }
+        }
         // Listeleri açılıştan birkaç saniye sonra, düşük öncelikli bir iş parçacığında yükle:
         // TV'de ilk sayfa ve WebView açılışıyla yarışmasın
         Thread({
@@ -81,11 +90,7 @@ object AdBlocker {
     fun reload() {
         val t0 = System.currentTimeMillis()
         val e = FilterEngine()
-        try {
-            appCtx.assets.open("filters/builtin.txt").bufferedReader().useLines { lines -> lines.forEach { e.addRule(it) } }
-        } catch (ex: Exception) {
-            Log.w(TAG, "builtin list", ex)
-        }
+        loadBuiltin(e)
         val enabled = Prefs.current.enabledLists
         for (l in LISTS) {
             if (l.id !in enabled) continue
@@ -100,6 +105,14 @@ object AdBlocker {
         engine = e
         _ruleCount.value = e.ruleCount
         Log.i(TAG, "loaded ${e.ruleCount} rules in ${System.currentTimeMillis() - t0} ms")
+    }
+
+    private fun loadBuiltin(e: FilterEngine) {
+        try {
+            appCtx.assets.open("filters/builtin.txt").bufferedReader().useLines { lines -> lines.forEach { e.addRule(it) } }
+        } catch (ex: Exception) {
+            Log.w(TAG, "builtin list", ex)
+        }
     }
 
     fun isWhitelisted(host: String?): Boolean {
@@ -165,6 +178,12 @@ object AdBlocker {
             _status.value = if (ok == targets.size) "" else "$ok/${targets.size} liste güncellendi"
             ok
         }
+    }
+
+    /** Bir listeyi açar/kapatır; yalnızca diskte olmayan liste indirilir. */
+    fun setListEnabled(id: String, on: Boolean) {
+        Prefs.update { it.copy(enabledLists = if (on) it.enabledLists + id else it.enabledLists - id) }
+        scope.launch { if (on && !File(filterDir(), "$id.txt").exists()) updateLists() else reload() }
     }
 
     fun updateListsAsync() {

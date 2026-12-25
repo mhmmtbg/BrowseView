@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 
 data class HistoryEntry(val url: String, val title: String, val time: Long)
 data class Bookmark(val id: Long, val url: String, val title: String, val folder: String, val position: Int)
+/** Yarım kalan video: sayfa adresi anahtardır (akış adresleri kısa sürede geçersizleşir). */
+data class Playback(val page: String, val title: String, val pos: Long, val dur: Long)
 data class SpeedDial(val id: Long, val url: String, val title: String, val position: Int)
 
 /**
@@ -26,6 +28,8 @@ object BrowserDb {
     private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
     private val _bookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
     private val _speedDial = MutableStateFlow<List<SpeedDial>>(emptyList())
+    private val _playback = MutableStateFlow<List<Playback>>(emptyList())
+    val playback: StateFlow<List<Playback>> get() = _playback
     val history: StateFlow<List<HistoryEntry>> get() = _history
     val bookmarks: StateFlow<List<Bookmark>> get() = _bookmarks
     val speedDial: StateFlow<List<SpeedDial>> get() = _speedDial
@@ -36,10 +40,71 @@ object BrowserDb {
             refreshHistory()
             refreshBookmarks()
             refreshSpeedDial()
+            refreshPlayback()
         }
     }
 
+    // ---------- İzlemeye devam et ----------
+    /** Çok kısa videolar ve bitmek üzere olanlar listede tutulmaz. */
+    fun savePlayback(page: String, title: String, pos: Long, dur: Long) {
+        if (!page.startsWith("http") || dur < 4 * 60_000L) return
+        io.launch {
+            val db = helper.writableDatabase
+            if (pos < 20_000L) return@launch
+            if (pos > dur * 0.95 || dur - pos < 45_000L) {
+                db.delete("playback", "page = ?", arrayOf(page))
+            } else {
+                db.insertWithOnConflict("playback", null, ContentValues().apply {
+                    put("page", page)
+                    put("title", title)
+                    put("pos", pos)
+                    put("dur", dur)
+                    put("time", System.currentTimeMillis())
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+                db.execSQL("DELETE FROM playback WHERE page NOT IN (SELECT page FROM playback ORDER BY time DESC LIMIT 60)")
+            }
+            refreshPlayback()
+        }
+    }
+
+    /** Kayıtlı konum (IO'da çağırın). */
+    fun playbackPos(page: String): Long =
+        helper.readableDatabase.rawQuery("SELECT pos FROM playback WHERE page = ?", arrayOf(page)).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+
+    fun removePlayback(page: String) {
+        io.launch {
+            helper.writableDatabase.delete("playback", "page = ?", arrayOf(page))
+            refreshPlayback()
+        }
+    }
+
+    private fun refreshPlayback() {
+        val list = ArrayList<Playback>()
+        helper.readableDatabase.rawQuery("SELECT page, title, pos, dur FROM playback ORDER BY time DESC LIMIT 12", null).use { c ->
+            while (c.moveToNext()) list.add(Playback(c.getString(0), c.getString(1) ?: "", c.getLong(2), c.getLong(3)))
+        }
+        _playback.value = list
+    }
+
     // ---------- Geçmiş ----------
+    /** Geçmiş ekranı için arama (IO'da çağırın). */
+    fun searchHistory(query: String, limit: Int = 300): List<HistoryEntry> {
+        val q = "%" + query.replace("%", "").replace("_", "") + "%"
+        val out = ArrayList<HistoryEntry>()
+        helper.readableDatabase.rawQuery(
+            "SELECT url, title, MAX(time) t FROM history WHERE url LIKE ? OR title LIKE ? GROUP BY url ORDER BY t DESC LIMIT ?",
+            arrayOf(q, q, limit.toString()),
+        ).use { c -> while (c.moveToNext()) out.add(HistoryEntry(c.getString(0), c.getString(1) ?: "", c.getLong(2))) }
+        return out
+    }
+
+    fun removeHistory(url: String) {
+        io.launch {
+            helper.writableDatabase.delete("history", "url = ?", arrayOf(url))
+            refreshHistory()
+        }
+    }
+
     fun addHistory(url: String, title: String) {
         if (url.isBlank() || url.startsWith("about:") || url.startsWith("data:")) return
         io.launch {
@@ -57,7 +122,9 @@ object BrowserDb {
     fun clearHistory() {
         io.launch {
             helper.writableDatabase.delete("history", null, null)
+            helper.writableDatabase.delete("playback", null, null)
             refreshHistory()
+            refreshPlayback()
         }
     }
 
@@ -187,8 +254,12 @@ object BrowserDb {
         _speedDial.value = list
     }
 
-    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx, "browseview.db", null, 1) {
+    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx, "browseview.db", null, 2) {
+        private fun createPlayback(db: SQLiteDatabase) =
+            db.execSQL("CREATE TABLE IF NOT EXISTS playback (page TEXT PRIMARY KEY, title TEXT, pos INTEGER NOT NULL, dur INTEGER NOT NULL, time INTEGER NOT NULL)")
+
         override fun onCreate(db: SQLiteDatabase) {
+            createPlayback(db)
             db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, title TEXT, time INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX idx_history_url ON history(url)")
             db.execSQL("CREATE TABLE bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, title TEXT, folder TEXT, position INTEGER NOT NULL DEFAULT 0)")
@@ -212,6 +283,8 @@ object BrowserDb {
             }
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) createPlayback(db)
+        }
     }
 }
