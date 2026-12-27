@@ -40,7 +40,9 @@ def alive():
     if not sh(f'pidof {PKG}').strip(): fails.append('uygulama çalışmıyor')
 sh('settings put global hide_error_dialogs 1'); sh('settings put secure immersive_mode_confirmations confirmed'); sh('settings put global window_animation_scale 0')
 if mode=='phone': sh('cmd uimode night yes'); sh('settings put secure show_ime_with_hard_keyboard 1')
-sh('logcat -c'); start(wait=10); shot('01_ana'); expect('Son gezilenler','0.1.10 geçmişi korunmadı')
+sh('logcat -c'); start(wait=10)
+if find("isn't responding"): tap('Close app',3); start(wait=4)
+ shot('01_ana'); expect('Son gezilenler','0.1.10 geçmişi korunmadı')
 if '0.1.9999' not in sh(f'dumpsys package {PKG} | grep versionName'): fails.append('güncelleme kurulmadı')
 if mode=='tv':
     key('DPAD_DOWN','DPAD_DOWN','DPAD_RIGHT'); shot('01b_odak'); focused('ana ekran')
@@ -106,6 +108,7 @@ if sh(f'pidof {PKG}').strip()!=pid: fails.append('işleyici ölünce uygulama ka
 # Süreç ölümü: sekmeler geri gelmeli
 key('HOME'); time.sleep(2); sh(f'am kill {PKG}'); time.sleep(2); start(wait=8); shot('19_geri_yukleme'); alive()
 # ---- VPN ----
+log=[]
 start(U,5)
 if mode=='tv': key('MENU'); time.sleep(1)
 tap('Menü')
@@ -114,17 +117,18 @@ tap('VPN',2); shot('21_vpn'); expect('Cloudflare WARP'); expect('Bağlan')
 if mode=='tv': focused('vpn paneli')
 key('DPAD_CENTER') if mode=='tv' else tap('Bağlan')
 time.sleep(3); shot('22_vpn_izin'); print('NODES',[(t,c) for t,c,_,_ in nodes() if t or c][:20])
-for t in ('OK','Tamam','Allow'):
-    if [1 for tx,_,_,_ in nodes() if tx==t]: tap(t); break
+if mode=='tv':
+    key('DPAD_DOWN','DPAD_RIGHT','DPAD_RIGHT'); focused('izin penceresi'); key('DPAD_CENTER')
+elif [1 for tx,_,_,_ in nodes() if tx=='OK']: tap('OK')
 for i in range(20):
     if find('Bağlı: Cloudflare WARP') or find('bağlantınız korunmuyor'): break
     time.sleep(2)
-shot('23_vpn_bagli'); expect('Bağlı: Cloudflare WARP','WARP bağlanmadı'); key('BACK')
+shot('23_vpn_bagli'); log.append('odak '+str([(t or c) for t,c,_,x in nodes() if x=='true'])); expect('Bağlı: Cloudflare WARP','WARP bağlanmadı'); key('BACK')
 def trace(n,want):
     start('https://1.1.1.1/cdn-cgi/trace?'+n,8); shot(n); tx=' '.join(t+' '+c for t,c,_,_ in nodes())
     m=re.findall(r'(?:warp|loc|colo)=\w+',tx); print('TRACE',n,m); log.append(n+' '+' '.join(m))
     if want not in tx: fails.append(f'{n}: {want} beklenirdi, {m}')
-log=[]; trace('24_iz_acik','warp=on'); log.append(sh('dumpsys connectivity | grep -i "VPN" | head -5'))
+trace('24_iz_acik','warp=on'); log.append(sh('dumpsys connectivity | grep -i "VPN" | head -5'))
 if mode=='tv': key('MENU'); time.sleep(1)
 shot('25_cubuk_vpn'); tap('VPN: ',2) ; tap('Bağlantıyı kes',3); shot('26_vpn_kapali'); expect('Kapalı')
 trace('27_iz_kapali','warp=off')
@@ -143,6 +147,12 @@ if mode=='tv':
         time.sleep(2); shot('30_dosya_geldi'); expect('Telefondan gönderilen dosya'); tap('Bağlan',20); shot('31_sunucu_yok'); expect('yanıt vermedi'); trace('32_iz_hata_sonrasi','warp=off')
     else: fails.append('alma ekranı açılmadı')
 alive(); start('http://yok.browseview.invalid/',6); shot('33_hata_vpn'); expect("VPN'i aç")
+# Açılışta bağlan: süreç sıfırdan başlar, ilk sayfa VPN'den önce yüklenmemeli
+tap("VPN'i aç",2); tap('Cloudflare WARP',1.5); tap('Uygulama açılınca bağlan',1.5); shot('34_otomatik'); time.sleep(1)
+sh(f'am force-stop {PKG}'); time.sleep(2); trace('35_acilista','warp=on')
+key('HOME'); time.sleep(1); start(wait=3); key('BACK','BACK','BACK','BACK')
+if find('Kapat'): tap('Kapat',4)
+if 'tun0' in sh('ip addr'): fails.append('çıkınca tünel kapanmadı')
 sh('cmd uimode night '+('no' if mode=='phone' else 'yes')); time.sleep(2)
 if mode!='tv': start(wait=3); key('BACK') ; shot('20_acik_tema')
 g=sh(f'dumpsys gfxinfo {PKG} | head -25'); m=sh(f'dumpsys meminfo {PKG} | grep -E "TOTAL|Graphics|Java Heap|Native Heap"')

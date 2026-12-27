@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -164,7 +167,13 @@ private fun ReceivePanel(onDone: () -> Unit) {
         running = ip != null && receiver.start()
         onDispose { receiver.stop() }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp)).background(C.surface2).padding(16.dp).heightIn(min = 60.dp)) {
+    // Kumandada odak düğmede kalır; adres ve kod görünsün diye panel kendisi kayar
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(running) {
+        kotlinx.coroutines.delay(120)
+        runCatching { view.bringIntoView() }
+    }
+    Column(Modifier.bringIntoViewRequester(view).fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp)).background(C.surface2).padding(16.dp).heightIn(min = 60.dp)) {
         if (!running) {
             Text("TV'nin ağ adresi bulunamadı. TV'yi Wi-Fi'ye ya da kabloya bağlayıp yeniden deneyin.", color = C.text, fontSize = 15.sp)
         } else {
