@@ -59,6 +59,9 @@ import com.mhmmtbg.browseview.data.Prefs
 import com.mhmmtbg.browseview.data.SessionStore
 import com.mhmmtbg.browseview.data.SpeedDial
 import com.mhmmtbg.browseview.data.VideoMode
+import com.mhmmtbg.browseview.data.VpnSource
+import com.mhmmtbg.browseview.vpn.Vpn
+import com.mhmmtbg.browseview.vpn.VpnState
 import com.mhmmtbg.browseview.player.PlayerActivity
 import com.mhmmtbg.browseview.ui.BarContent
 import com.mhmmtbg.browseview.ui.LoadingIndicator
@@ -68,11 +71,12 @@ import com.mhmmtbg.browseview.ui.VideoChip
 import com.mhmmtbg.browseview.video.MediaCandidate
 import com.mhmmtbg.browseview.video.PageScripts
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 data class BlockedNotice(val url: String, val popup: Boolean, val at: Long)
 
-enum class Overlay { NONE, MENU, LINK, ADDRESS, TABS, LIBRARY, SETTINGS, VIDEOS, NETLOG, EXIT, DIAL_EDIT, CRASH }
+enum class Overlay { NONE, MENU, LINK, ADDRESS, TABS, LIBRARY, SETTINGS, VIDEOS, VPN, NETLOG, EXIT, DIAL_EDIT, CRASH }
 
 class MainActivity : ComponentActivity(), TabHost {
 
@@ -129,6 +133,19 @@ class MainActivity : ComponentActivity(), TabHost {
         fileCallback = null
     }
 
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) Vpn.connect()
+        else Vpn.fail("Android VPN izni verilmedi. Başka bir VPN \"her zaman açık\" ayarlıysa önce onu kapatın.")
+    }
+
+    private val vpnFilePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importVpnFile(uri)
+    }
+
+    /** VPN bağlanana dek bekletilen açılış (ör. "Uygulama açılınca bağlan" açıkken gelen bağlantı). */
+    private var pendingOpen by mutableStateOf<(() -> Unit)?>(null)
+    val hasPendingOpen: Boolean get() = pendingOpen != null
+
     val currentTab: BrowserTab? get() = if (::tabs.isInitialized) tabs.current else null
 
     val overlayNeeded: Boolean
@@ -150,7 +167,33 @@ class MainActivity : ComponentActivity(), TabHost {
         val restored = saved?.let { tabs.restore(it) } ?: emptyList()
         // Sistem kapattıysa aynı sayfadan, kullanıcı yeniden açtıysa ana ekrandan başla
         val back = if (savedInstanceState != null) restored.getOrNull(saved?.current ?: -1) else null
-        if (back != null) tabs.select(back) else tabs.newTab(startUrl, false)
+        val autoVpn = Prefs.current.vpnAuto && !Vpn.active
+        if (autoVpn && (back != null || startUrl != null)) {
+            val blank = tabs.newTab(null, false)
+            pendingOpen = {
+                if (back != null) {
+                    tabs.select(back)
+                    tabs.close(blank)
+                } else {
+                    blank.load(startUrl!!)
+                    tabs.attachCurrent()
+                }
+            }
+            if (overlay == Overlay.NONE) overlay = Overlay.VPN
+        } else if (back != null) tabs.select(back) else tabs.newTab(startUrl, false)
+        if (autoVpn) startVpn()
+        lifecycleScope.launch {
+            var before: VpnState = Vpn.state.value
+            Vpn.state.collect { s ->
+                val was = before
+                before = s
+                if (s is VpnState.On && was !is VpnState.On) onVpnConnected()
+                if (s is VpnState.Off && s.error != null && was !is VpnState.Off && overlay != Overlay.VPN && overlay != Overlay.SETTINGS) {
+                    if (was is VpnState.On) Toast.makeText(this@MainActivity, "VPN kapandı, bağlantınız artık korunmuyor", Toast.LENGTH_LONG).show()
+                    else toast("VPN bağlanamadı")
+                }
+            }
+        }
 
         cursorOn = when (Prefs.current.cursorMode) {
             CursorMode.ALWAYS -> true
@@ -182,6 +225,7 @@ class MainActivity : ComponentActivity(), TabHost {
                 barView.visibility = if (v) View.VISIBLE else View.GONE
             }
         }
+        root.postDelayed({ warmUp() }, 900)
         if (!isTv) {
             // Telefonda aşağı kaydırınca çubuk gizlenir, yukarı kaydırınca geri gelir
             lifecycleScope.launch {
@@ -198,6 +242,27 @@ class MainActivity : ComponentActivity(), TabHost {
                 applyTheme()
             }
         }
+    }
+
+    // ---- Tarayıcı motorunu önceden başlat ----
+    private var warm: WebView? = null
+
+    /**
+     * İlk WebView, Chromium'u ve işleyici süreci başlatır; zayıf TV'de saniyeler sürebilir.
+     * Ana ekran çizildikten sonra boş bir sayfayla yapılır, ilk site hazır motorla açılır.
+     */
+    private fun warmUp() {
+        if (warm != null || isFinishing || tabs.tabs.any { it.webView != null }) return
+        runCatching { warm = WebView(this).apply { loadDataWithBaseURL(null, "<html></html>", "text/html", "utf-8", null) } }
+        lifecycleScope.launch {
+            snapshotFlow { currentTab?.finishedMs ?: 0L }.first { it > 0 }
+            dropWarm()
+        }
+    }
+
+    private fun dropWarm() {
+        warm?.destroy()
+        warm = null
     }
 
     /** Koyu/açık tema: TV'de varsayılan koyu, telefonda varsayılan sistemi izler. */
@@ -537,6 +602,93 @@ class MainActivity : ComponentActivity(), TabHost {
 
     fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
+    // ================= VPN =================
+
+    fun toggleVpn() {
+        if (Vpn.active) Vpn.disconnect() else startVpn()
+    }
+
+    private fun startVpn() {
+        if (Prefs.current.vpnSource == VpnSource.FILE && !Vpn.fileReady.value) {
+            Vpn.fail("Önce bir WireGuard dosyası ekleyin.")
+            return
+        }
+        try {
+            val ask = android.net.VpnService.prepare(this)
+            if (ask == null) Vpn.connect() else vpnPermission.launch(ask)
+        } catch (_: Exception) {
+            Vpn.fail("Bu cihazın yazılımı VPN uygulamalarına izin vermiyor.")
+        }
+    }
+
+    fun pickVpnSource(source: VpnSource) {
+        if (Prefs.current.vpnSource == source) return
+        Prefs.update { it.copy(vpnSource = source) }
+        // Bağlıyken seçim hemen geçerli olsun
+        if (Vpn.active && (source == VpnSource.WARP || Vpn.fileReady.value)) Vpn.connect(source)
+    }
+
+    private fun onVpnConnected() {
+        if (pendingOpen != null) {
+            openPending()
+            return
+        }
+        val t = currentTab ?: return
+        if (!t.showingHome && t.error != null) {
+            // Açılamayan sayfa VPN ile kendiliğinden yeniden denenir
+            if (overlay == Overlay.VPN) overlay = Overlay.NONE
+            t.retry()
+            tabs.attachCurrent()
+        }
+    }
+
+    fun openPending() {
+        val p = pendingOpen ?: return
+        pendingOpen = null
+        if (overlay == Overlay.VPN) overlay = Overlay.NONE
+        p()
+    }
+
+    fun chooseVpnFile() {
+        try {
+            vpnFilePicker.launch(arrayOf("*/*"))
+        } catch (_: Exception) {
+            toast(if (isTv) "Bu TV'de dosya seçici yok. Telefondan gönderin." else "Bu cihazda dosya seçici yok")
+        }
+    }
+
+    private fun importVpnFile(uri: Uri) {
+        lifecycleScope.launch {
+            val (name, text) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val n = runCatching {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull() ?: "WireGuard dosyası"
+                // WireGuard dosyaları birkaç yüz bayttır; yanlışlıkla seçilen büyük dosya belleği doldurmasın
+                val body = runCatching {
+                    contentResolver.openInputStream(uri)?.use { s ->
+                        val buf = ByteArray(64 * 1024)
+                        var n2 = 0
+                        while (n2 < buf.size) { val r = s.read(buf, n2, buf.size - n2); if (r < 0) break; n2 += r }
+                        String(buf, 0, n2)
+                    }
+                }.getOrNull()
+                n to body
+            }
+            if (text == null) toast("Dosya okunamadı") else addVpnFile(text, name)
+        }
+    }
+
+    fun pasteVpnFile() {
+        val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        if (text.isNullOrBlank()) toast("Önce WireGuard metnini kopyalayın") else addVpnFile(text, "Yapıştırılan dosya")
+    }
+
+    private fun addVpnFile(text: String, name: String) {
+        val err = Vpn.importText(text, name)
+        if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show() else toast("WireGuard dosyası eklendi")
+    }
+
     // ================= Video =================
 
     fun play(c: MediaCandidate) {
@@ -765,7 +917,7 @@ class MainActivity : ComponentActivity(), TabHost {
                 }
             }
             (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-            toast("İndiriliyor: $name")
+            toast(if (Vpn.active) "İndiriliyor (VPN dışından): $name" else "İndiriliyor: $name")
         } catch (e: Exception) {
             toast("İndirme başlatılamadı")
         }
@@ -959,7 +1111,13 @@ class MainActivity : ComponentActivity(), TabHost {
         if (intent.action == Intent.ACTION_VIEW) {
             overlay = Overlay.NONE
             if (isTv) barVisible = false
-            intent.dataString?.let { tabs.newTab(it, false) }
+            val url = intent.dataString ?: return
+            if (Vpn.state.value == VpnState.Connecting) {
+                pendingOpen = { tabs.newTab(url, false) }
+                overlay = Overlay.VPN
+            } else {
+                tabs.newTab(url, false)
+            }
         }
     }
 
@@ -1001,7 +1159,10 @@ class MainActivity : ComponentActivity(), TabHost {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         // Sistem bellek sıkıntısı bildirdiğinde arka plan sekmelerini hemen uyut
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) tabs.onTrimMemory()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            tabs.onTrimMemory()
+            dropWarm()
+        }
     }
 
     private var cursorLp: WindowManager.LayoutParams? = null
@@ -1064,6 +1225,8 @@ class MainActivity : ComponentActivity(), TabHost {
             } catch (_: Exception) {
             }
         }
+        // VPN yalnızca uygulama açıkken anlamlı; kapanınca tünel de kapanır
+        if (isFinishing) Vpn.disconnect()
         root.removeCallbacks(idleSuspender)
         if (cursorLp != null) {
             try {
@@ -1073,6 +1236,7 @@ class MainActivity : ComponentActivity(), TabHost {
             cursorLp = null
         }
         hideCustomView()
+        dropWarm()
         tabs.destroyAll()
         super.onDestroy()
     }

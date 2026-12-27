@@ -38,6 +38,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mhmmtbg.browseview.MainActivity
+import com.mhmmtbg.browseview.vpn.Vpn
+import com.mhmmtbg.browseview.vpn.VpnState
+import androidx.compose.foundation.layout.FlowRow
 import com.mhmmtbg.browseview.Overlay
 import com.mhmmtbg.browseview.data.BrowserDb
 import com.mhmmtbg.browseview.data.Playback
@@ -134,6 +137,7 @@ private fun TvHomeHeader(act: MainActivity, focus: FocusRequester, pad: Dp) {
         IconBtn(Ico.Mic, "Sesle ara", { act.startVoice() }, size = 54.dp, bg = C.surface)
         Spacer(Modifier.width(16.dp))
         if (tab != null && tab.hasPage) IconBtn(Ico.Globe, "Açık sayfaya dön", { act.returnToPage() })
+        VpnBadge(act)
         TabCountBtn(act.tabs.tabs.size, { act.openTabs() }, tab?.incognito == true)
         IconBtn(Ico.More, "Menü", { act.overlay = Overlay.MENU })
     }
@@ -227,8 +231,11 @@ fun ErrorScreen(act: MainActivity) {
                 Icon(if (e.ssl) Ico.Lock else Ico.Offline, null, tint = C.sub, modifier = Modifier.size(44.dp))
                 Text(title, color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 18.dp))
                 Text(hint, color = C.sub, fontSize = 16.sp, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val vpn by Vpn.state.collectAsState()
+                if (vpn is VpnState.Off) Text("Site sağlayıcınız tarafından engellendiyse VPN ile açılabilir.", color = C.sub, fontSize = 16.sp, modifier = Modifier.padding(bottom = 24.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TextBtn("Yeniden dene", { tab.retry(); act.tabs.attachCurrent() }, primary = true, autoFocus = act.isTv)
+                    if (vpn is VpnState.Off) TextBtn("VPN'i aç", { act.overlay = Overlay.VPN }, icon = Ico.Key)
                     TextBtn("Ana ekran", { act.goHome() })
                 }
             }

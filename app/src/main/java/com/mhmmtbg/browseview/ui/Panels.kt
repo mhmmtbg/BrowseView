@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import com.mhmmtbg.browseview.CrashLog
 import com.mhmmtbg.browseview.MainActivity
 import com.mhmmtbg.browseview.Overlay
+import com.mhmmtbg.browseview.vpn.Vpn
+import com.mhmmtbg.browseview.vpn.VpnState
 import com.mhmmtbg.browseview.adblock.FilterEngine
 import com.mhmmtbg.browseview.browser.BrowserTab
 import com.mhmmtbg.browseview.browser.NetEntry
@@ -87,7 +89,7 @@ fun OverlayContent(act: MainActivity) {
         Box(Modifier.fillMaxSize()) {
             // Yan/alt panellerin arkasında ana ekran görünmeye devam eder
             val tab = act.currentTab
-            val behind = act.overlay in setOf(Overlay.NONE, Overlay.MENU, Overlay.LINK, Overlay.VIDEOS, Overlay.EXIT) || (act.isTv && act.overlay == Overlay.TABS)
+            val behind = act.overlay in setOf(Overlay.NONE, Overlay.MENU, Overlay.LINK, Overlay.VIDEOS, Overlay.VPN, Overlay.EXIT) || (act.isTv && act.overlay == Overlay.TABS)
             if (behind) {
                 if (tab == null || tab.showingHome) HomeScreen(act) else if (tab.error != null) ErrorScreen(act)
             }
@@ -100,6 +102,7 @@ fun OverlayContent(act: MainActivity) {
                 Overlay.LIBRARY -> LibraryScreen(act)
                 Overlay.SETTINGS -> SettingsScreen(act)
                 Overlay.VIDEOS -> VideosSheet(act)
+                Overlay.VPN -> VpnSheet(act)
                 Overlay.NETLOG -> NetLogScreen(act)
                 Overlay.EXIT -> ExitDialog(act)
                 Overlay.DIAL_EDIT -> DialEditor(act)
@@ -140,6 +143,8 @@ private fun MenuSheet(act: MainActivity) {
                 MenuRow(Ico.Desktop, "Masaüstü sürümü", { tab.setDesktopMode(!tab.desktop); close() }) { SwitchMark(tab.desktop) }
                 MenuRow(Ico.Plus, "Ana ekrana ekle", { act.addToHome(tab.url, tab.title); close() })
             }
+            val vpn by Vpn.state.collectAsState()
+            MenuRow(Ico.Key, "VPN", { act.overlay = Overlay.VPN }, sub = vpnStatus(vpn), tint = if (vpn is VpnState.On) C.accent else null)
             MenuRow(Ico.Tabs, "Yeni sekme", { act.newTab(false) }, autoFocus = act.isTv && !page)
             MenuRow(Ico.Mask, "Yeni gizli sekme", { act.newTab(true) })
             if (act.tabs.closedCount > 0) MenuRow(Ico.Undo, "Kapatılan sekmeyi aç", { act.tabs.reopenClosed(); close() })
@@ -439,6 +444,13 @@ private fun NetLogScreen(act: MainActivity) {
     var tick by remember { mutableIntStateOf(0) }
     val log = remember(tick) { tab.recentRequests() }
     FullPage("Ağ istekleri", act, actions = { IconBtn(Ico.Refresh, "Yenile", { tick++ }, autoFocus = act.isTv) }) {
+        val sec = { ms: Long -> String.format(Locale("tr"), "%.1f sn", ms / 1000f) }
+        if (tab.finishedMs > 0) {
+            Text(
+                "İlk görünme ${if (tab.visibleMs > 0) sec(tab.visibleMs) else "ölçülemedi"}, tamamlanma ${sec(tab.finishedMs)}. ${tab.requestCount} istek, ${tab.blockedCount} engellendi.",
+                color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
         Text("En yeni üstte. Kırmızı: engellendi. Sarı: video akışı.", color = C.sub, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
         if (log.isEmpty()) EmptyNote(Ico.Globe, "Kayıt yok", "Bir sayfa açın, sonra buraya dönün.")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -18,6 +18,8 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
+        // x86 yalnızca emülatör denetimi için; yayınlanan APK'yı büyütmesin
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (System.getenv("BV_BUILD") != null) listOf("x86", "x86_64") else emptyList() }
     }
 
     signingConfigs {
@@ -53,6 +55,12 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // Sıkıştırılmış paketle: VPN kitaplığı indirme boyutunu daha az artırır
+            useLegacyPackaging = true
+            // Yalnızca root'lu cihazların kullandığı parçalar
+            excludes += setOf("**/libwg.so", "**/libwg-quick.so")
+        }
         resources {
             excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/LICENSE*", "META-INF/NOTICE*")
         }
@@ -106,7 +114,11 @@ dependencies {
     implementation("androidx.media3:media3-session:$media3")
     implementation("androidx.media3:media3-datasource:$media3")
 
+    // Dahili VPN (WireGuard, Apache 2.0)
+    implementation("com.wireguard.android:tunnel:1.0.20260102")
+
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

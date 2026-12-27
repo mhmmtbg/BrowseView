@@ -55,6 +55,8 @@ enum class ThemeMode(val label: String) {
     LIGHT("Açık"),
 }
 
+enum class VpnSource { WARP, FILE }
+
 data class PrefsState(
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val uaMode: UaMode = UaMode.AUTO,
@@ -84,6 +86,10 @@ data class PrefsState(
     /** Koyu görünümü olmayan siteleri de koyulaştır. */
     val darkPages: Boolean = false,
     val resumeVideos: Boolean = true,
+    // VPN
+    val vpnSource: VpnSource = VpnSource.WARP,
+    val vpnAuto: Boolean = false,
+    val vpnFileName: String = "",
 )
 
 private val Context.prefsStore: DataStore<Preferences> by preferencesDataStore(
@@ -129,6 +135,9 @@ object Prefs {
         val searchSuggest = booleanPreferencesKey("searchSuggest")
         val darkPages = booleanPreferencesKey("darkPages")
         val resumeVideos = booleanPreferencesKey("resumeVideos")
+        val vpnSource = stringPreferencesKey("vpnSource")
+        val vpnAuto = booleanPreferencesKey("vpnAuto")
+        val vpnFileName = stringPreferencesKey("vpnFileName")
         val lowRamTuned = booleanPreferencesKey("lowRamTuned")
         val themeDefaulted = booleanPreferencesKey("themeDefaulted")
     }
@@ -188,6 +197,9 @@ object Prefs {
             searchSuggest = p[K.searchSuggest] ?: d.searchSuggest,
             darkPages = p[K.darkPages] ?: d.darkPages,
             resumeVideos = p[K.resumeVideos] ?: d.resumeVideos,
+            vpnSource = enumOr(p[K.vpnSource], d.vpnSource),
+            vpnAuto = p[K.vpnAuto] ?: d.vpnAuto,
+            vpnFileName = p[K.vpnFileName] ?: d.vpnFileName,
         )
     }
 
@@ -216,6 +228,9 @@ object Prefs {
         m[K.searchSuggest] = s.searchSuggest
         m[K.darkPages] = s.darkPages
         m[K.resumeVideos] = s.resumeVideos
+        m[K.vpnSource] = s.vpnSource.name
+        m[K.vpnAuto] = s.vpnAuto
+        m[K.vpnFileName] = s.vpnFileName
     }
 
     private inline fun <reified T : Enum<T>> enumOr(name: String?, def: T): T =

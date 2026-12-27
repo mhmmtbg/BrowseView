@@ -52,6 +52,7 @@ enum class SettingsPage(val title: String, val icon: ImageVector) {
     ADS("Reklam engelleme", Ico.ShieldCheck),
     VIDEO("Video ve oynatıcı", Ico.Video),
     REMOTE("Kumanda ve bellek", Ico.Remote),
+    VPN("VPN", Ico.Key),
     PRIVACY("Gizlilik", Ico.Lock),
     ABOUT("Hakkında", Ico.Info),
 }
@@ -132,7 +133,7 @@ private fun PageBody(act: MainActivity, page: SettingsPage) {
                 Choice("Kaydırma hassasiyeti", listOf(1, 2, 3), s.gestureSensitivity, { listOf("Düşük", "Orta", "Yüksek")[it - 1] }, "Parlaklık, ses ve sarma hareketleri") { v -> set { it.copy(gestureSensitivity = v) } }
                 Toggle("Resim içinde resim", s.pip, "Uygulamadan çıkınca video küçük pencerede sürer.") { v -> set { it.copy(pip = v) } }
             }
-            MenuRow(Ico.Globe, "Ağ istekleri", { act.overlay = Overlay.NETLOG }, sub = "Bir sitede video bulunamadığında nedenini gösterir")
+            MenuRow(Ico.Globe, "Ağ istekleri", { act.overlay = Overlay.NETLOG }, sub = "Son sayfanın yüklenme süresi ve istekleri")
         }
         SettingsPage.REMOTE -> {
             Choice("İmleç", CursorMode.entries, s.cursorMode, { it.label }, "Otomatik: TV'de açık; telefonda yön tuşuna basınca açılır.") { v -> act.setCursorMode(v) }
@@ -148,6 +149,7 @@ private fun PageBody(act: MainActivity, page: SettingsPage) {
             KeyHelp("Kanal + / −", "Sayfa yukarı / aşağı")
             KeyHelp("Oynat/Duraklat", "Sayfadaki video")
         }
+        SettingsPage.VPN -> VpnBody(act, autoFocus = false)
         SettingsPage.PRIVACY -> {
             Confirm(Ico.History, "Geçmişi sil", "Gezilen sayfalar ve yarım kalan videolar") { act.clearHistory() }
             Confirm(Ico.Lock, "Çerezleri ve site verilerini sil", "Sitelerdeki oturumlarınız kapanır") { act.clearCookies() }
@@ -159,6 +161,7 @@ private fun PageBody(act: MainActivity, page: SettingsPage) {
             val webView = remember { runCatching { android.webkit.WebView.getCurrentWebViewPackage()?.versionName }.getOrNull() }
             KeyHelp("Cihaz modu", if (act.isTv) "TV" else if (isWide()) "Tablet" else "Telefon")
             KeyHelp("WebView", webView ?: "Bilinmiyor")
+            KeyHelp("VPN", "WireGuard (Apache 2.0)")
             KeyHelp("Yazı tipi", "Atkinson Hyperlegible Next (OFL)")
             MenuRow(Ico.Download, "Yeni sürüme bak", { act.openLink("https://github.com/mhmmtbg/BrowseView/releases/latest", background = false) })
         }

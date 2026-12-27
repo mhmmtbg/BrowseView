@@ -27,12 +27,13 @@ jobs:
   emulator:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           - { mode: tv, api: 30, target: android-tv, arch: x86, profile: tv_1080p, setup: "true" }
+          - { mode: hiz, api: 30, target: android-tv, arch: x86, profile: tv_1080p, setup: "true" }
           - { mode: phone, api: 35, target: google_apis, arch: x86_64, profile: pixel_7, setup: "true" }
           - { mode: tablet, api: 34, target: google_apis, arch: x86_64, profile: pixel_7, setup: "adb shell wm size 1600x2560; adb shell wm density 320" }
     steps:
@@ -63,7 +64,7 @@ jobs:
             adb shell am start -n com.mhmmtbg.browseview/.MainActivity -a android.intent.action.VIEW -d http://10.0.2.2:8000/ikinci.html
             sleep 12
             adb install -r app-release.apk
-            timeout 1300 python3 tools/uitest/run.py ${{ matrix.mode }} out/${{ matrix.mode }} || true
+            timeout 2700 python3 tools/uitest/${{ matrix.mode == 'hiz' && 'speed.py' || 'run.py' }} ${{ matrix.mode }} out/${{ matrix.mode }} || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "screens-${{ matrix.mode }}", path: out }
