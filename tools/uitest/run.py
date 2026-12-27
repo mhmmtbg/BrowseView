@@ -154,18 +154,19 @@ if mode=='tv':
 # ---- Yükleme hızı: önce açık, sonra kapalı (önbellek kapalı durumun lehine) ----
 if mode=='tv':
     SITES=['https://www.ntv.com.tr/','https://www.hurriyet.com.tr/','https://www.sozcu.com.tr/','https://onedio.com/']
-    def olc(ad):
+    subprocess.run(['adb','root'],capture_output=True); time.sleep(3)
+    def olc(ad,ilk):
         for u in SITES:
-            sh('logcat -c'); start(u,4); r=''
+            sh(f'am force-stop {PKG}'); sh(f'rm -rf /data/data/{PKG}/cache/WebView /data/data/{PKG}/app_webview/Default/Service*'); start(wait=9); sh('logcat -c'); start(u,4); r=''
             for _ in range(20):
-                r=sh('logcat -d -s BrowseView:I'); 
+                r=sh('logcat -d -s BrowseView:I')
                 if 'yukleme' in r: break
                 time.sleep(2)
-            m=re.findall(r'yukleme: (.*)',r); log.append(f'HIZ {ad} {u} {m[-1] if m else "bitmedi"}')
-            if ad=='acik1': shot('40_'+u.split('.')[-3 if u.count('.')>2 else 1].split('/')[-1])
+            m=re.findall(r'yukleme: (.*)',r); log.append(f'HIZ {ad} {u} {m[0] if m else "bitmedi"}')
+            if ilk: shot('40_'+ad+'_'+re.sub(r'\W+','',u[8:20]))
     def ayar():
-        start(wait=2); key('MENU'); time.sleep(1); tap('Menü'); tap('Ayarlar',2); tap('Kumanda ve bellek',1.5); shot('41_hizli'); tap('Hızlı yükleme',1.5); key('BACK','BACK')
-    olc('acik1'); start(U,4); ayar(); olc('kapali'); start(U,4); ayar(); olc('acik2'); start(U,4)
+        sh(f'am force-stop {PKG}'); start(wait=5); tap('Menü'); tap('Ayarlar',2); tap('Kumanda ve bellek',1.5); tap('Hızlı yükleme',1.5); shot('41_hizli'); key('BACK','BACK')
+    olc('acik',True); ayar(); olc('kapali',True); ayar(); olc('acik',False); ayar(); olc('kapali',False); ayar()
 alive(); start('http://yok.browseview.invalid/',6); shot('33_hata_vpn'); expect("VPN'i aç")
 # Açılışta bağlan: süreç sıfırdan başlar, ilk sayfa VPN'den önce yüklenmemeli
 tap("VPN'i aç",2); tap('Cloudflare WARP',1.5); tap('Uygulama açılınca bağlan',1.5); shot('34_otomatik'); time.sleep(1)
