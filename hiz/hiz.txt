@@ -1,0 +1,22 @@
+tur1    www.ntv.com.tr/        gorunme 1313 ms, bitis 1788 ms, 42 istek, 5 engel | https://www.ntv.com.tr/ ilerleme 80
+tur1    www.hurriyet.com.tr/   gorunme 1908 ms, bitis 4242 ms, 116 istek, 4 engel | https://www.hurriyet.com.tr/ ilerleme 100
+tur1    www.sozcu.com.tr/      gorunme 653 ms, bitis 1671 ms, 59 istek, 7 engel | https://www.sozcu.com.tr/ ilerleme 100
+tur1    onedio.com/            gorunme 627 ms, bitis 2027 ms, 132 istek, 3 engel | https://onedio.com/ ilerleme 69
+tur1    www.imdb.com/title/tt0 gorunme 0 ms, bitis 632 ms, 3 istek, 0 engel | https://www.imdb.com/title/tt0111161/ ilerleme 100
+tur1    www.imdb.com/title/tt0 gorunme 678 ms, bitis 3454 ms, 86 istek, 2 engel | https://www.imdb.com/title/tt0111161/ ilerleme 100
+tur1    www.milliyet.com.tr/   gorunme 1968 ms, bitis 4083 ms, 82 istek, 4 engel | https://www.milliyet.com.tr/ ilerleme 100
+tur2    www.ntv.com.tr/        gorunme 698 ms, bitis 1463 ms, 46 istek, 6 engel | https://www.ntv.com.tr/ ilerleme 0
+tur2    www.hurriyet.com.tr/   gorunme 593 ms, bitis 2793 ms, 117 istek, 4 engel | https://www.hurriyet.com.tr/ ilerleme 100
+tur2    www.sozcu.com.tr/      gorunme 599 ms, bitis 1407 ms, 58 istek, 7 engel | https://www.sozcu.com.tr/ ilerleme 100
+tur2    onedio.com/            gorunme 719 ms, bitis 4082 ms, 57 istek, 3 engel | https://onedio.com/ ilerleme 79
+tur2    www.imdb.com/title/tt0 gorunme 0 ms, bitis 512 ms, 2 istek, 0 engel | https://www.imdb.com/title/tt0111161/ ilerleme 100
+tur2    www.imdb.com/title/tt0 gorunme 469 ms, bitis 3453 ms, 83 istek, 1 engel | https://www.imdb.com/title/tt0111161/ ilerleme 100
+tur2    www.milliyet.com.tr/   gorunme 890 ms, bitis 2935 ms, 82 istek, 4 engel | https://www.milliyet.com.tr/ ilerleme 100
+tur3    www.ntv.com.tr/        gorunme 672 ms, bitis 1484 ms, 53 istek, 6 engel | https://www.ntv.com.tr/ ilerleme 0
+tur3    www.hurriyet.com.tr/   gorunme 643 ms, bitis 2821 ms, 116 istek, 4 engel | https://www.hurriyet.com.tr/ ilerleme 100
+tur3    www.sozcu.com.tr/      gorunme 631 ms, bitis 2309 ms, 59 istek, 7 engel | https://www.sozcu.com.tr/ ilerleme 100
+tur3    onedio.com/            gorunme 974 ms, bitis 2868 ms, 46 istek, 2 engel | https://onedio.com/ ilerleme 70
+tur3    www.imdb.com/title/tt0 gorunme 491 ms, bitis 495 ms, 2 istek, 0 engel | https://www.imdb.com/title/tt0111161/ ilerleme 100
+tur3    www.imdb.com/title/tt0 gorunme 272 ms, bitis 3372 ms, 83 istek, 1 engel | https://www.imdb.com/title/tt0111161/ ilerleme 100
+tur3    www.milliyet.com.tr/   gorunme 798 ms, bitis 2550 ms, 82 istek, 4 engel | https://www.milliyet.com.tr/ ilerleme 100
+HATA []

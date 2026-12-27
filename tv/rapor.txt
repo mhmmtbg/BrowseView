@@ -1,0 +1,223 @@
+BASARISIZ:
+
+IZ:
+odak ['Deneme filmi izle | Test Sitesi | Film izle', '']
+24_iz_acik 7 sn
+24_iz_acik colo=SJC loc=US warp=on
+  NetworkAgentInfo{ ni{[type: WIFI[], state: CONNECTED/CONNECTED, reason: (unspecified), extra: , failover: false, available: true, roaming: false]}  network{100}  nethandle{432902426637}  lp{{InterfaceName: wlan0 LinkAddresses: [ fe80::98c4:f731:3982:d18f/64,10.0.2.16/24,fec0::414a:e664:4017:8015/64,fec0::44ff:ee3c:16d1:38c3/64 ] DnsAddresses: [ /10.0.2.3 ] Domains: null MTU: 0 ServerAddress: /10.0.2.2 TcpBufferSizes: 524288,1048576,2097152,262144,524288,1048576 Routes: [ fe80::/64 -> :: wlan0 mtu 0,::/0 -> fe80::2 wlan0 mtu 0,fec0::/64 -> :: wlan0 mtu 0,10.0.2.0/24 -> 0.0.0.0 wlan0 mtu 0,0.0.0.0/0 -> 10.0.2.2 wlan0 mtu 0 ]}}  nc{[ Transports: WIFI Capabilities: NOT_METERED&INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VPN&VALIDATED&NOT_ROAMING&FOREGROUND&NOT_CONGESTED&NOT_SUSPENDED LinkUpBandwidth>=141000Kbps LinkDnBandwidth>=141000Kbps SignalStrength: -30 OwnerUid: 1000 SSID: "AndroidWifi" RequestorUid: -1 RequestorPackageName: null]}  Score{60}  everValidated{true}  lastValidated{true}  created{true} lingering{false} explicitlySelected{false} acceptUnvalidated{false} everCaptivePortalDetected{false} lastCaptivePortalDetected{false} partialConnectivity{false} acceptPartialConnectivity{false} clat{mBaseIface: null, mIface: null, mState: IDLE} }
+      NetworkRequest [ REQUEST id=1, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VPN AdministratorUids: [] RequestorUid: 1000 RequestorPackageName: android] ]
+      NetworkRequest [ LISTEN id=5, [ Capabilities: NOT_RESTRICTED&TRUSTED&NOT_VPN&FOREGROUND Uid: 1000 AdministratorUids: [] RequestorUid: 1000 RequestorPackageName: android] ]
+      NetworkRequest [ LISTEN id=6, [ Capabilities: NOT_RESTRICTED&TRUSTED&NOT_VPN&FOREGROUND Uid: 1000 AdministratorUids: [] RequestorUid: 1000 RequestorPackageName: android] ]
+      NetworkRequest [ LISTEN id=10, [ Transports: WIFI Capabilities: NOT_RESTRICTED&TRUSTED&NOT_VPN Uid: 1073 AdministratorUids: [] RequestorUid: 1073 RequestorPackageName: com.google.android.networkstack] ]
+
+27_iz_kapali 7 sn
+27_iz_kapali colo=SJC loc=US warp=off
+32_iz_hata_sonrasi 7 sn
+32_iz_hata_sonrasi colo=SJC loc=US warp=off
+35_acilista 13 sn
+35_acilista colo=SJC loc=US warp=on
+
+Applications Graphics Acceleration Info:
+Uptime: 453492 Realtime: 453492
+
+** Graphics info for pid 7787 [com.mhmmtbg.browseview] **
+
+Stats since: 422359514108ns
+Total frames rendered: 53
+Janky frames: 51 (96.23%)
+50th percentile: 65ms
+90th percentile: 300ms
+95th percentile: 350ms
+99th percentile: 1150ms
+Number Missed Vsync: 22
+Number High input latency: 4
+Number Slow UI thread: 21
+Number Slow bitmap uploads: 2
+Number Slow issue draw commands: 47
+Number Frame deadline missed: 47
+HISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=0 9ms=0 10ms=0 11ms=1 12ms=1 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=0 19ms=1 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=1 26ms=2 27ms=0 28ms=1 29ms=3 30ms=0 31ms=0 32ms=5 34ms=0 36ms=0 38ms=1 40ms=0 42ms=1 44ms=3 46ms=2 48ms=0 53ms=1 57ms=0 61ms=1 65ms=4 69ms=1 73ms=3 77ms=2 81ms=2 85ms=0 89ms=2 93ms=1 97ms=0 101ms=0 105ms=2 109ms=0 113ms=0 117ms=0 121ms=0 125ms=0 129ms=0 133ms=0 150ms=3 200ms=1 250ms=2 300ms=2 350ms=2 400ms=0 450ms=0 500ms=1 550ms=0 600ms=0 650ms=0 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=1 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 15ms
+90th gpu percentile: 4950ms
+95th gpu percentile: 4950ms
+99th gpu percentile: 4950ms
+GPU HISTOGRAM: 1ms=0 2ms=1 3ms=0 4ms=1 5ms=4 6ms=3 7ms=3 8ms=1 9ms=2 10ms=3 11ms=3 12ms=0 13ms=0 14ms=1 15ms=2 16ms=3 17ms=1 18ms=0 19ms=1 20ms=0 21ms=2 22ms=2 23ms=2 24ms=0 25ms=0 4950ms=9
+Font Cache (CPU):
+
+  Native Heap    29637    29588        0        0    31524    82920    22699    49948
+        TOTAL   115483    51480    55500        0   115483    98635    34486    53876
+           Java Heap:    12596                          30400
+         Native Heap:    29588                          31524
+            Graphics:        0                              0
+           TOTAL PSS:   115483            TOTAL RSS:   239796      TOTAL SWAP (KB):        0
+
+
+12-27 14:57:39.531 D/AndroidRuntime( 3912): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:57:39.533 I/AndroidRuntime( 3912): Using default boot image
+12-27 14:57:39.533 I/AndroidRuntime( 3912): Leaving lock profiling enabled
+12-27 14:57:39.626 D/AndroidRuntime( 3912): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:57:40.702 D/AndroidRuntime( 3912): Shutting down VM
+12-27 14:57:41.212 D/AndroidRuntime( 3954): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:57:41.213 I/AndroidRuntime( 3954): Using default boot image
+12-27 14:57:41.213 I/AndroidRuntime( 3954): Leaving lock profiling enabled
+12-27 14:58:13.412 D/AndroidRuntime( 4634): Shutting down VM
+12-27 14:58:13.897 D/AndroidRuntime( 4683): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:13.898 I/AndroidRuntime( 4683): Using default boot image
+12-27 14:58:13.898 I/AndroidRuntime( 4683): Leaving lock profiling enabled
+12-27 14:58:13.953 D/AndroidRuntime( 4683): Calling main entry com.android.commands.input.Input
+12-27 14:58:13.963 D/AndroidRuntime( 4683): Shutting down VM
+12-27 14:58:14.784 D/AndroidRuntime( 4711): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:14.785 I/AndroidRuntime( 4711): Using default boot image
+12-27 14:58:14.798 I/AndroidRuntime( 4711): Leaving lock profiling enabled
+12-27 14:58:14.862 D/AndroidRuntime( 4711): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:58:15.942 D/AndroidRuntime( 4711): Shutting down VM
+12-27 14:58:16.409 D/AndroidRuntime( 4732): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:16.411 I/AndroidRuntime( 4732): Using default boot image
+12-27 14:58:16.411 I/AndroidRuntime( 4732): Leaving lock profiling enabled
+12-27 14:58:16.475 D/AndroidRuntime( 4732): Calling main entry com.android.commands.input.Input
+12-27 14:58:16.482 D/AndroidRuntime( 4732): Shutting down VM
+12-27 14:58:17.284 D/AndroidRuntime( 4751): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:17.296 I/AndroidRuntime( 4751): Using default boot image
+12-27 14:58:17.296 I/AndroidRuntime( 4751): Leaving lock profiling enabled
+12-27 14:58:17.341 D/AndroidRuntime( 4751): Calling main entry com.android.commands.input.Input
+12-27 14:58:18.549 D/AndroidRuntime( 4751): Shutting down VM
+12-27 14:58:20.796 D/AndroidRuntime( 4779): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:20.798 I/AndroidRuntime( 4779): Using default boot image
+12-27 14:58:20.798 I/AndroidRuntime( 4779): Leaving lock profiling enabled
+12-27 14:58:20.849 D/AndroidRuntime( 4779): Calling main entry com.android.commands.input.Input
+12-27 14:58:21.298 D/AndroidRuntime( 4779): Shutting down VM
+12-27 14:58:24.000 D/AndroidRuntime( 4798): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:24.001 I/AndroidRuntime( 4798): Using default boot image
+12-27 14:58:24.002 I/AndroidRuntime( 4798): Leaving lock profiling enabled
+12-27 14:58:24.054 D/AndroidRuntime( 4798): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:58:25.106 D/AndroidRuntime( 4798): Shutting down VM
+12-27 14:58:25.594 D/AndroidRuntime( 4816): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:25.595 I/AndroidRuntime( 4816): Using default boot image
+12-27 14:58:25.595 I/AndroidRuntime( 4816): Leaving lock profiling enabled
+12-27 14:58:25.646 D/AndroidRuntime( 4816): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:58:26.707 D/AndroidRuntime( 4816): Shutting down VM
+12-27 14:58:27.319 D/AndroidRuntime( 4995): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:27.328 I/AndroidRuntime( 4995): Using default boot image
+12-27 14:58:27.329 I/AndroidRuntime( 4995): Leaving lock profiling enabled
+12-27 14:58:27.379 D/AndroidRuntime( 4995): Calling main entry com.android.commands.input.Input
+12-27 14:58:27.385 D/AndroidRuntime( 4995): Shutting down VM
+12-27 14:58:28.207 D/AndroidRuntime( 5024): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:28.208 I/AndroidRuntime( 5024): Using default boot image
+12-27 14:58:28.208 I/AndroidRuntime( 5024): Leaving lock profiling enabled
+12-27 14:58:28.257 D/AndroidRuntime( 5024): Calling main entry com.android.commands.input.Input
+12-27 14:58:28.259 D/AndroidRuntime( 5024): Shutting down VM
+12-27 14:58:30.129 D/AndroidRuntime( 5094): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:30.134 I/AndroidRuntime( 5094): Using default boot image
+12-27 14:58:30.134 I/AndroidRuntime( 5094): Leaving lock profiling enabled
+12-27 14:58:30.205 D/AndroidRuntime( 5094): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:58:31.305 D/AndroidRuntime( 5094): Shutting down VM
+12-27 14:58:31.892 D/AndroidRuntime( 5150): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:31.893 I/AndroidRuntime( 5150): Using default boot image
+12-27 14:58:31.893 I/AndroidRuntime( 5150): Leaving lock profiling enabled
+12-27 14:58:31.977 D/AndroidRuntime( 5150): Calling main entry com.android.commands.input.Input
+12-27 14:58:32.001 D/AndroidRuntime( 5150): Shutting down VM
+12-27 14:58:34.702 D/AndroidRuntime( 5218): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:34.758 I/AndroidRuntime( 5218): Using default boot image
+12-27 14:58:34.758 I/AndroidRuntime( 5218): Leaving lock profiling enabled
+12-27 14:58:34.884 D/AndroidRuntime( 5218): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:58:35.998 D/AndroidRuntime( 5218): Shutting down VM
+12-27 14:58:36.669 D/AndroidRuntime( 5276): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:36.671 I/AndroidRuntime( 5276): Using default boot image
+12-27 14:58:36.671 I/AndroidRuntime( 5276): Leaving lock profiling enabled
+12-27 14:58:36.813 D/AndroidRuntime( 5276): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:58:38.131 D/AndroidRuntime( 5276): Shutting down VM
+12-27 14:58:45.621 D/AndroidRuntime( 5436): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:45.623 I/AndroidRuntime( 5436): Using default boot image
+12-27 14:58:45.623 I/AndroidRuntime( 5436): Leaving lock profiling enabled
+12-27 14:58:45.672 D/AndroidRuntime( 5436): Calling main entry com.android.commands.input.Input
+12-27 14:58:45.682 D/AndroidRuntime( 5436): Shutting down VM
+12-27 14:58:47.093 D/AndroidRuntime( 5470): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:47.105 I/AndroidRuntime( 5470): Using default boot image
+12-27 14:58:47.105 I/AndroidRuntime( 5470): Leaving lock profiling enabled
+12-27 14:58:47.186 D/AndroidRuntime( 5470): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:58:48.299 D/AndroidRuntime( 5470): Shutting down VM
+12-27 14:58:49.085 D/AndroidRuntime( 5508): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:58:49.109 I/AndroidRuntime( 5508): Using default boot image
+12-27 14:58:49.109 I/AndroidRuntime( 5508): Leaving lock profiling enabled
+12-27 14:58:49.284 D/AndroidRuntime( 5508): Calling main entry com.android.commands.input.Input
+12-27 14:58:49.376 D/AndroidRuntime( 5508): Shutting down VM
+12-27 14:59:12.217 D/AndroidRuntime( 5833): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:12.219 I/AndroidRuntime( 5833): Using default boot image
+12-27 14:59:12.219 I/AndroidRuntime( 5833): Leaving lock profiling enabled
+12-27 14:59:12.265 D/AndroidRuntime( 5833): Calling main entry com.android.commands.input.Input
+12-27 14:59:12.337 D/AndroidRuntime( 5833): Shutting down VM
+12-27 14:59:29.710 D/AndroidRuntime( 5901): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:29.711 I/AndroidRuntime( 5901): Using default boot image
+12-27 14:59:29.711 I/AndroidRuntime( 5901): Leaving lock profiling enabled
+12-27 14:59:29.756 D/AndroidRuntime( 5901): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:59:30.777 D/AndroidRuntime( 5901): Shutting down VM
+12-27 14:59:31.239 D/AndroidRuntime( 5919): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:31.240 I/AndroidRuntime( 5919): Using default boot image
+12-27 14:59:31.240 I/AndroidRuntime( 5919): Leaving lock profiling enabled
+12-27 14:59:31.292 D/AndroidRuntime( 5919): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:59:32.305 D/AndroidRuntime( 5919): Shutting down VM
+12-27 14:59:32.777 D/AndroidRuntime( 5937): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:32.779 I/AndroidRuntime( 5937): Using default boot image
+12-27 14:59:32.779 I/AndroidRuntime( 5937): Leaving lock profiling enabled
+12-27 14:59:32.823 D/AndroidRuntime( 5937): Calling main entry com.android.commands.input.Input
+12-27 14:59:32.829 D/AndroidRuntime( 5937): Shutting down VM
+12-27 14:59:35.481 D/AndroidRuntime( 5956): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:35.482 I/AndroidRuntime( 5956): Using default boot image
+12-27 14:59:35.482 I/AndroidRuntime( 5956): Leaving lock profiling enabled
+12-27 14:59:35.531 D/AndroidRuntime( 5956): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:59:36.564 D/AndroidRuntime( 5956): Shutting down VM
+12-27 14:59:37.033 D/AndroidRuntime( 5975): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:37.034 I/AndroidRuntime( 5975): Using default boot image
+12-27 14:59:37.034 I/AndroidRuntime( 5975): Leaving lock profiling enabled
+12-27 14:59:37.085 D/AndroidRuntime( 5975): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:59:38.117 D/AndroidRuntime( 5975): Shutting down VM
+12-27 14:59:38.581 D/AndroidRuntime( 5993): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:38.582 I/AndroidRuntime( 5993): Using default boot image
+12-27 14:59:38.582 I/AndroidRuntime( 5993): Leaving lock profiling enabled
+12-27 14:59:38.626 D/AndroidRuntime( 5993): Calling main entry com.android.commands.input.Input
+12-27 14:59:38.634 D/AndroidRuntime( 5993): Shutting down VM
+12-27 14:59:42.125 D/AndroidRuntime( 6025): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:42.126 I/AndroidRuntime( 6025): Using default boot image
+12-27 14:59:42.126 I/AndroidRuntime( 6025): Leaving lock profiling enabled
+12-27 14:59:42.170 D/AndroidRuntime( 6025): Calling main entry com.android.commands.input.Input
+12-27 14:59:42.179 D/AndroidRuntime( 6025): Shutting down VM
+12-27 14:59:45.862 D/AndroidRuntime( 6044): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:45.871 I/AndroidRuntime( 6044): Using default boot image
+12-27 14:59:45.871 I/AndroidRuntime( 6044): Leaving lock profiling enabled
+12-27 14:59:45.930 D/AndroidRuntime( 6044): Calling main entry com.android.commands.input.Input
+12-27 14:59:45.947 D/AndroidRuntime( 6044): Shutting down VM
+12-27 14:59:46.760 D/AndroidRuntime( 6057): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:46.771 I/AndroidRuntime( 6057): Using default boot image
+12-27 14:59:46.771 I/AndroidRuntime( 6057): Leaving lock profiling enabled
+12-27 14:59:46.814 D/AndroidRuntime( 6057): Calling main entry com.android.commands.input.Input
+12-27 14:59:46.817 D/AndroidRuntime( 6057): Shutting down VM
+12-27 14:59:47.618 D/AndroidRuntime( 6078): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-27 14:59:47.619 I/AndroidRuntime( 6078): Using default boot image
+12-27 14:59:47.619 I/AndroidRuntime( 6078): Leaving lock profiling enabled
+12-27 14:59:47.663 D/AndroidRuntime( 6078): Calling main entry com.android.commands.uiautomator.Launcher
+12-27 14:59:48.690 D/AndroidRuntime( 6078): Shutting down VM
+12-27 14:59:49.160 D/AndroidRuntime( 6096): >>>>>> START com.android.internal.os.RuntimeI
+
+se; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]
+12-27 15:03:45.592 I/ActivityTaskManager(  473): START u0 {flg=0x10000000 cmp=com.mhmmtbg.browseview/.MainActivity} from uid 2000
+12-27 15:03:45.831 D/ArtManagerInternalImpl(  473): /data/misc/iorapd/com.mhmmtbg.browseview/9999/com.mhmmtbg.browseview.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+12-27 15:03:53.149 I/AccessibilityNodeInfoDumper( 8032): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@8f9b; boundsInParent: Rect(0, 0 - 1920, 0); boundsInScreen: Rect(0, 0 - 1920, 0); packageName: com.mhmmtbg.browseview; className: v0.h0; text: null; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; viewIdResName: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]
+12-27 15:03:53.162 I/AccessibilityNodeInfoDumper( 8032): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@8819; boundsInParent: Rect(0, 0 - 0, 0); boundsInScreen: Rect(1888, 1016 - 1888, 1016); packageName: com.mhmmtbg.browseview; className: v0.h0; text: null; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; viewIdResName: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]
+12-27 15:03:54.696 I/AccessibilityNodeInfoDumper( 8054): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@8f9f; boundsInParent: Rect(0, 0 - 1920, 0); boundsInScreen: Rect(0, 0 - 1920, 0); packageName: com.mhmmtbg.browseview; className: v0.h0; text: null; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; viewIdResName: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]
+12-27 15:03:54.710 I/AccessibilityNodeInfoDumper( 8054): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@881d; boundsInParent: Rect(0, 0 - 0, 0); boundsInScreen: Rect(1888, 1016 - 1888, 1016); packageName: com.mhmmtbg.browseview; className: v0.h0; text: null; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; viewIdResName: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]
+12-27 15:03:55.930 I/WireGuard/GoBackend( 7787): Bringing tunnel BrowseView DOWN
+12-27 15:03:55.930 D/WireGuard/GoBackend/BrowseView( 7787): Device closing
+12-27 15:03:55.930 D/WireGuard/GoBackend/BrowseView( 7787): Routine: event worker - stopped
+12-27 15:03:55.959 D/WireGuard/GoBackend/BrowseView( 7787): Routine: TUN reader - stopped
+12-27 15:03:55.959 D/WireGuard/GoBackend/BrowseView( 7787): Routine: receive incoming v4 - stopped
+12-27 15:03:55.959 D/WireGuard/GoBackend/BrowseView( 7787): Routine: receive incoming v6 - stopped
+12-27 15:03:55.959 D/WireGuard/GoBackend/BrowseView( 7787): peer(bmXO…fgyo) - Stopping
+12-27 15:03:55.959 D/WireGuard/GoBackend/BrowseView( 7787): peer(bmXO…fgyo) - Routine: sequential sender - stopped
+12-27 15:03:55.959 D/WireGuard/GoBackend/BrowseView( 7787): peer(bmXO…fgyo) - Routine: sequential receiver - stopped
+12-27 15:03:55.959 D/WireGuard/GoBackend/BrowseView( 7787): Device closed
+12-27 15:03:55.960 D/WireGuard/GoBackend/BrowseView( 7787): Routine: decryption worker 2 - stopped
+12-27 15:03:55.960 D/WireGuard/GoBackend/BrowseView( 7787): Routine: decryption worker 1 - stopped
+12-27 15:03:55.960 D/WireGuard/GoBackend/BrowseView( 7787): Routine: handshake worker 1 - stopped
+12-27 15:03:55.960 D/WireGuard/GoBackend/BrowseView( 7787): Routine: handshake worker 2 - stopped
+12-27 15:03:55.960 D/WireGuard/GoBackend/BrowseView( 7787): Routine: encryption worker 1 - stopped
+12-27 15:03:55.960 D/WireGuard/GoBackend/BrowseView( 7787): Routine: encryption worker 2 - stopped
+12-27 15:03:56.027 D/ConnectivityService(  473): releasing NetworkRequest [ TRACK_DEFAULT id=40, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10076 AdministratorUids: [] RequestorUid: 10076 RequestorPackageName: com.mhmmtbg.browseview] ] (release request)
