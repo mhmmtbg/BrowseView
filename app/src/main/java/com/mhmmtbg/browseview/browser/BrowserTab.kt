@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.mhmmtbg.browseview.BuildConfig
 import com.mhmmtbg.browseview.adblock.AdBlocker
 import com.mhmmtbg.browseview.adblock.FilterEngine
 import com.mhmmtbg.browseview.data.BrowserDb
@@ -620,7 +621,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         override fun onPageFinished(view: WebView, u: String) {
             if (loading && startedAt > 0) {
                 finishedMs = android.os.SystemClock.elapsedRealtime() - startedAt
-                android.util.Log.i("BrowseView", "yukleme: gorunme $visibleMs ms, bitis $finishedMs ms, $requestCount istek, $blockedCount engel")
+                android.util.Log.i("BrowseView", "yukleme: gorunme $visibleMs ms, bitis $finishedMs ms, $requestCount istek, $blockedCount engel" + if (BuildConfig.VERSION_CODE == 9999) " | $u ilerleme ${view.progress}" else "")
             }
             loading = false
             if (!u.startsWith("about:")) pageLoaded = true

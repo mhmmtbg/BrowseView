@@ -151,22 +151,6 @@ if mode=='tv':
         except Exception as e: fails.append('telefondan gönderme '+repr(e))
         time.sleep(2); shot('30_dosya_geldi'); expect('Telefondan gönderilen dosya'); tap('Bağlan',20); shot('31_sunucu_yok'); expect('yanıt vermedi'); trace('32_iz_hata_sonrasi','warp=off')
     else: fails.append('alma ekranı açılmadı')
-# ---- Yükleme hızı: önce açık, sonra kapalı (önbellek kapalı durumun lehine) ----
-if mode=='tv':
-    SITES=['https://www.ntv.com.tr/','https://www.hurriyet.com.tr/','https://www.sozcu.com.tr/','https://onedio.com/']
-    subprocess.run(['adb','root'],capture_output=True); time.sleep(3)
-    def olc(ad,ilk):
-        for u in SITES:
-            sh(f'am force-stop {PKG}'); sh(f'rm -rf /data/data/{PKG}/cache/WebView /data/data/{PKG}/app_webview/Default/Service*'); start(wait=9); sh('logcat -c'); start(u,4); r=''
-            for _ in range(20):
-                r=sh('logcat -d -s BrowseView:I')
-                if 'yukleme' in r: break
-                time.sleep(2)
-            m=re.findall(r'yukleme: (.*)',r); log.append(f'HIZ {ad} {u} {m[0] if m else "bitmedi"}')
-            if ilk: shot('40_'+ad+'_'+re.sub(r'\W+','',u[8:20]))
-    def ayar():
-        sh(f'am force-stop {PKG}'); start(wait=5); tap('Menü'); tap('Ayarlar',2); tap('Kumanda ve bellek',1.5); tap('Hızlı yükleme',1.5); shot('41_hizli'); key('BACK','BACK')
-    olc('acik',True); ayar(); olc('kapali',True); ayar(); olc('acik',False); ayar(); olc('kapali',False); ayar()
 alive(); start('http://yok.browseview.invalid/',6); shot('33_hata_vpn'); expect("VPN'i aç")
 # Açılışta bağlan: süreç sıfırdan başlar, ilk sayfa VPN'den önce yüklenmemeli
 tap("VPN'i aç",2); tap('Cloudflare WARP',1.5); tap('Uygulama açılınca bağlan',1.5); shot('34_otomatik'); time.sleep(1)
