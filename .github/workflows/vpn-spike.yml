@@ -1,0 +1,44 @@
+name: vpn-spike
+on: { push: { branches: [ vpn-deneme ] } }
+permissions: { contents: write }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir s && cd s
+          sudo apt-get install -y -q wireguard-tools >/dev/null 2>&1
+          PRIV=$(wg genkey); PUB=$(echo $PRIV | wg pubkey)
+          for v in v0a2158 v0a5641; do
+            [ -f ok ] && break
+            c=$(curl -s -m 20 -o r.json -w "%{http_code}" -X POST "https://api.cloudflareclient.com/$v/reg" -H "User-Agent: BrowseView/0.1 (Android)" -H "Content-Type: application/json" -d "{\"key\":\"$PUB\",\"install_id\":\"\",\"fcm_token\":\"\",\"tos\":\"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)\",\"model\":\"BrowseView\",\"type\":\"Android\",\"locale\":\"tr_TR\"}")
+            echo "$v | $c" >> sonuc.txt
+            python3 - "$PRIV" >> sonuc.txt <<'P'
+          import json,sys
+          try:
+              d=json.load(open('r.json')); r=d.get('result') or d
+              def shape(x):
+                  if isinstance(x,dict): return {k:shape(v) for k,v in x.items()}
+                  if isinstance(x,list): return [shape(v) for v in x[:1]]
+                  return type(x).__name__
+              print(json.dumps(shape(r)))
+              c=r['config']; a=c['interface']['addresses']; p=c['peers'][0]
+              print('v4 bicimi', a['v4'], '| endpoint', p['endpoint'], '| peer', p['public_key'])
+              open('/tmp/w.conf','w').write(f"[Interface]\nPrivateKey = {sys.argv[1]}\nAddress = {a['v4'].split('/')[0]}/32\nMTU = 1280\nTable = off\n[Peer]\nPublicKey = {p['public_key']}\nAllowedIPs = 0.0.0.0/0\nEndpoint = x\nPersistentKeepalive = 25\n")
+              open('ok','w')
+          except Exception as e: print('hata',repr(e),open('r.json').read()[:300])
+          P
+          done
+          if [ -f ok ]; then for port in 2408 500 1701 4500; do
+            sed -i "s/^Endpoint.*/Endpoint = 162.159.192.1:$port/" /tmp/w.conf; sudo wg-quick up /tmp/w.conf >/dev/null 2>&1
+            sudo curl -s -m 10 --interface w https://www.cloudflare.com/cdn-cgi/trace | grep -E "^(warp|loc)" >> sonuc.txt
+            echo "port $port el sikisma: $(sudo wg show w latest-handshakes | cut -f2)" >> sonuc.txt; sudo wg-quick down /tmp/w.conf >/dev/null 2>&1
+          done; fi
+          rm -f r.json ok; O=$PWD
+          B=https://repo1.maven.org/maven2/com/wireguard/android/tunnel
+          curl -s $B/maven-metadata.xml | grep "<version>" | tail -3 >> sonuc.txt
+          V=$(curl -s $B/maven-metadata.xml | grep -oP "(?<=<release>)[^<]+")
+          curl -s -o /tmp/t.aar $B/$V/tunnel-$V.aar; mkdir /tmp/a; cd /tmp/a; unzip -qo /tmp/t.aar; unzip -l /tmp/t.aar > $O/aar.txt; cat AndroidManifest.xml META-INF/com/android/build/gradle/aar-metadata.properties proguard.txt >> $O/aar.txt 2>&1; unzip -qo classes.jar -d c
+          javap -cp c 'com.wireguard.android.backend.Statistics' 'com.wireguard.android.backend.Statistics$PeerStats' com.wireguard.android.backend.Tunnel com.wireguard.android.backend.GoBackend 'com.wireguard.config.Interface$Builder' 'com.wireguard.config.Peer$Builder' com.wireguard.config.Config com.wireguard.crypto.KeyPair com.wireguard.crypto.Key >> $O/aar.txt 2>&1
+          curl -s https://dl.google.com/android/maven2/com/android/tools/desugar_jdk_libs/maven-metadata.xml | grep release >> $O/aar.txt
+          cd $O; git init -q && git checkout -q -b vpn-sonuc && git add . && git -c user.name=ci -c user.email=ci@local commit -qm "vpn deneme" && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} vpn-sonuc
