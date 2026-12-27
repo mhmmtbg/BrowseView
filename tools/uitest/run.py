@@ -105,11 +105,49 @@ shot('18_isleyici_oldu')
 if sh(f'pidof {PKG}').strip()!=pid: fails.append('işleyici ölünce uygulama kapandı')
 # Süreç ölümü: sekmeler geri gelmeli
 key('HOME'); time.sleep(2); sh(f'am kill {PKG}'); time.sleep(2); start(wait=8); shot('19_geri_yukleme'); alive()
+# ---- VPN ----
+start(U,5)
+if mode=='tv': key('MENU'); time.sleep(1)
+tap('Menü')
+if not find('VPN'): sh('input swipe 500 1800 500 1200 300')
+tap('VPN',2); shot('21_vpn'); expect('Cloudflare WARP'); expect('Bağlan')
+if mode=='tv': focused('vpn paneli')
+key('DPAD_CENTER') if mode=='tv' else tap('Bağlan')
+time.sleep(3); shot('22_vpn_izin'); print('NODES',[(t,c) for t,c,_,_ in nodes() if t or c][:20])
+for t in ('OK','Tamam','Allow'):
+    if [1 for tx,_,_,_ in nodes() if tx==t]: tap(t); break
+for i in range(20):
+    if find('Bağlı: Cloudflare WARP') or find('bağlantınız korunmuyor'): break
+    time.sleep(2)
+shot('23_vpn_bagli'); expect('Bağlı: Cloudflare WARP','WARP bağlanmadı'); key('BACK')
+def trace(n,want):
+    start('https://1.1.1.1/cdn-cgi/trace?'+n,8); shot(n); tx=' '.join(t+' '+c for t,c,_,_ in nodes())
+    m=re.findall(r'(?:warp|loc|colo)=\w+',tx); print('TRACE',n,m); log.append(n+' '+' '.join(m))
+    if want not in tx: fails.append(f'{n}: {want} beklenirdi, {m}')
+log=[]; trace('24_iz_acik','warp=on'); log.append(sh('dumpsys connectivity | grep -i "VPN" | head -5'))
+if mode=='tv': key('MENU'); time.sleep(1)
+shot('25_cubuk_vpn'); tap('VPN: ',2) ; tap('Bağlantıyı kes',3); shot('26_vpn_kapali'); expect('Kapalı')
+trace('27_iz_kapali','warp=off')
+# Kendi dosyası: geçersiz sunucu -> anlaşılır hata, trafik geri gelmeli
+if mode=='tv': key('MENU'); time.sleep(1)
+tap('Menü'); tap('VPN',2); tap('Kendi WireGuard dosyam',2); shot('28_vpn_dosya')
+if mode=='tv':
+    import urllib.request,urllib.parse
+    tap('Telefondan gönder',2); shot('29_telefondan')
+    ns=[t for t,_,_,_ in nodes()]; url=[t for t in ns if t.startswith('http://')]; kod=[t for t in ns if re.fullmatch(r'\d{6}',t)]
+    if url and kod:
+        pt=url[0].split(':')[-1]; subprocess.run(['adb','forward','tcp:7777','tcp:'+pt])
+        conf='[Interface]\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=\nAddress = 10.2.0.2/32\n[Peer]\nPublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=\nAllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.1:51820\n'
+        try: r=urllib.request.urlopen('http://127.0.0.1:7777/',urllib.parse.urlencode({'kod':kod[0],'metin':conf}).encode(),timeout=10).read().decode(); print('GONDER','ulaştı' in r)
+        except Exception as e: fails.append('telefondan gönderme '+repr(e))
+        time.sleep(2); shot('30_dosya_geldi'); expect('Telefondan gönderilen dosya'); tap('Bağlan',20); shot('31_sunucu_yok'); expect('yanıt vermedi'); trace('32_iz_hata_sonrasi','warp=off')
+    else: fails.append('alma ekranı açılmadı')
+alive(); start('http://yok.browseview.invalid/',6); shot('33_hata_vpn'); expect("VPN'i aç")
 sh('cmd uimode night '+('no' if mode=='phone' else 'yes')); time.sleep(2)
 if mode!='tv': start(wait=3); key('BACK') ; shot('20_acik_tema')
 g=sh(f'dumpsys gfxinfo {PKG} | head -25'); m=sh(f'dumpsys meminfo {PKG} | grep -E "TOTAL|Graphics|Java Heap|Native Heap"')
 lc=subprocess.run(['adb','logcat','-d','-v','time'],capture_output=True,text=True,errors='replace').stdout
 crash='\n'.join(l for l in lc.splitlines() if 'AndroidRuntime' in l or 'FATAL' in l or 'ANR in com.mhmmtbg' in l)
 if 'FATAL' in crash and PKG in crash: fails.append('ÇÖKME')
-open(f'{out}/rapor.txt','w').write('BASARISIZ:\n'+'\n'.join(fails)+'\n\n'+g+'\n'+m+'\n\n'+crash[:12000]+'\n\n'+'\n'.join(l for l in lc.splitlines() if 'browseview' in l.lower())[-6000:])
+open(f'{out}/rapor.txt','w').write('BASARISIZ:\n'+'\n'.join(fails)+'\nIZ:\n'+'\n'.join(log)+'\n\n'+g+'\n'+m+'\n\n'+crash[:12000]+'\n\n'+'\n'.join(l for l in lc.splitlines() if 'browseview' in l.lower())[-6000:])
 print('FAILS',fails)

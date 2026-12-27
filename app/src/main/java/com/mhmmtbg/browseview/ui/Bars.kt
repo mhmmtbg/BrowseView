@@ -112,6 +112,7 @@ fun TouchBar(act: MainActivity) {
                 if (home) IconBtn(Ico.Mic, "Sesle ara", { act.startVoice() }, size = 44.dp, tint = C.sub)
                 else IconBtn(if (tab.loading) Ico.Close else Ico.Refresh, if (tab.loading) "Durdur" else "Yenile", { act.reloadOrStop() }, size = 44.dp, tint = C.sub)
             }
+            VpnBadge(act, 44.dp)
             TabCountBtn(act.tabs.tabs.size, { act.openTabs() }, tab.incognito)
             IconBtn(Ico.More, "Menü", { act.overlay = Overlay.MENU })
         }
@@ -157,6 +158,7 @@ private fun TvBar(act: MainActivity) {
             if (tab.media.isNotEmpty()) IconCount(Ico.Play, "Oynatıcıda aç", tab.media.size, C.video) { act.playBest() }
             IconCount(if (on) Ico.ShieldCheck else Ico.Shield, "Reklam engelleme", if (on) tab.blockedCount else 0, if (on) C.accent else C.sub) { act.toggleShield(tab) }
             IconBtn(if (marked) Ico.StarFilled else Ico.Star, if (marked) "Yer imini sil" else "Yer imi ekle", { BrowserDb.toggleBookmark(tab.url, tab.title) }, tint = if (marked) C.accent else C.text)
+            VpnBadge(act)
             TabCountBtn(act.tabs.tabs.size, { act.openTabs() }, tab.incognito)
             IconBtn(Ico.More, "Menü", { act.overlay = Overlay.MENU })
         }

@@ -2,6 +2,8 @@ name: Emülatör denetimi
 # Uygulamayı gerçek emülatörlerde gezip ekran görüntülerini "ui-screens" dalına koyar. Yayın yapmaz.
 on:
   workflow_dispatch:
+  push:
+    branches: [ vpn-deneme ]
 permissions:
   contents: write
 jobs:
@@ -27,7 +29,7 @@ jobs:
   emulator:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +65,7 @@ jobs:
             adb shell am start -n com.mhmmtbg.browseview/.MainActivity -a android.intent.action.VIEW -d http://10.0.2.2:8000/ikinci.html
             sleep 12
             adb install -r app-release.apk
-            timeout 1300 python3 tools/uitest/run.py ${{ matrix.mode }} out/${{ matrix.mode }} || true
+            timeout 1700 python3 tools/uitest/run.py ${{ matrix.mode }} out/${{ matrix.mode }} || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "screens-${{ matrix.mode }}", path: out }

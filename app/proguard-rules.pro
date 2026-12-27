@@ -5,3 +5,6 @@
 -keepattributes JavascriptInterface
 # Çökme raporlarında okunabilir satır numaraları
 -keepattributes SourceFile,LineNumberTable
+# WireGuard: yerel kod bu sınıflara adlarıyla erişir
+-keep class com.wireguard.android.backend.** { *; }
+-dontwarn javax.annotation.**
