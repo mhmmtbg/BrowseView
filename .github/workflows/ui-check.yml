@@ -2,8 +2,6 @@ name: Emülatör denetimi
 # Uygulamayı gerçek emülatörlerde gezip ekran görüntülerini "ui-screens" dalına koyar. Yayın yapmaz.
 on:
   workflow_dispatch:
-  push:
-    branches: [ vpn-deneme ]
 permissions:
   contents: write
 jobs:
