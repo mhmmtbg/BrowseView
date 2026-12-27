@@ -1,0 +1,26 @@
+v0a2158 | 200
+{"id": "str", "type": "str", "model": "str", "name": "str", "key": "str", "account": {"id": "str", "account_type": "str", "created": "str", "updated": "str", "premium_data": "int", "quota": "int", "usage": "int", "warp_plus": "bool", "referral_count": "int", "referral_renewal_countdown": "int", "role": "str", "license": "str", "ttl": "str"}, "config": {"client_id": "str", "peers": [{"public_key": "str", "endpoint": {"v4": "str", "v6": "str", "host": "str", "ports": ["int"]}}], "interface": {"addresses": {"v4": "str", "v6": "str"}}, "services": {"http_proxy": "str"}}, "token": "str", "warp_enabled": "bool", "waitlist_enabled": "bool", "created": "str", "updated": "str", "tos": "str", "place": "int", "locale": "str", "enabled": "bool", "install_id": "str", "fcm_token": "str", "policy": {"always_include": [{"ip": "str"}], "always_exclude": [{"ip": "str"}], "tunnel_protocol": "str", "post_quantum": "str"}}
+v4 bicimi 172.16.0.2 | endpoint {'v4': '162.159.192.8:0', 'v6': '[2606:4700:d0::a29f:c008]:0', 'host': 'engage.cloudflareclient.com:2408', 'ports': [2408, 500, 1701, 4500]} | peer bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=
+modprobe 0
+[#] ip link add dev w type wireguard
+[#] wg setconf w /dev/fd/63
+[#] ip link set mtu 1280 up dev w
+loc=US
+warp=on
+port 2408: el sikisma 1798375214  veri 6858	3412
+[#] ip link add dev w type wireguard
+[#] wg setconf w /dev/fd/63
+[#] ip link set mtu 1280 up dev w
+loc=US
+warp=on
+port 500: el sikisma 1798375215  veri 6857	3220
+[#] ip link add dev w type wireguard
+[#] wg setconf w /dev/fd/63
+[#] ip link set mtu 1280 up dev w
+port 1701: el sikisma 0  veri 0	444
+[#] ip link add dev w type wireguard
+[#] wg setconf w /dev/fd/63
+[#] ip link set mtu 1280 up dev w
+loc=US
+warp=on
+port 4500: el sikisma 1798375227  veri 6837	3412
