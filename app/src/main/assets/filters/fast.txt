@@ -61,6 +61,3 @@
 ||cdn.livechatinc.com^
 ||platform-api.sharethis.com^
 ||s7.addthis.com^
-! --- Süs yazı tipleri (simge yazı tipleri hariç) ---
-||fonts.googleapis.com/css
-@@||fonts.googleapis.com^*material

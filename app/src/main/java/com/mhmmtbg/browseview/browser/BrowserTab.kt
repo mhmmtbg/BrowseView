@@ -226,16 +226,20 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     /** WebView yoksa oluşturur (gerekirse önceki durumdan geri yükler). */
     fun ensureWebView(): WebView {
         webView?.let { return it }
-        val wv = createWebView(host.context)
-        webView = wv
         val st = savedState
-        savedState = null
+        val wv = bareWebView()
         if (st != null && wv.restoreState(st) != null) {
             // geri yüklendi
         } else if (url.isNotEmpty()) {
             wv.loadUrl(url)
         }
         return wv
+    }
+
+    /** Sayfa yüklemeden oluşturur; ne yükleneceğine çağıran karar verir. */
+    private fun bareWebView(): WebView = webView ?: createWebView(host.context).also {
+        webView = it
+        savedState = null
     }
 
     fun load(u: String) {
@@ -247,7 +251,8 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         loading = true
         progress = 5
         markStart()
-        ensureWebView().loadUrl(u)
+        // ensureWebView() burada kullanılmaz: aynı adresi kendisi de yükler ve sayfa iki kez istenirdi
+        bareWebView().loadUrl(u)
     }
 
     /** Bellekten at: durumu kaydet, WebView'ı yok et. */

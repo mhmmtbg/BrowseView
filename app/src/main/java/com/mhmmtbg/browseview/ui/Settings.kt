@@ -138,7 +138,7 @@ private fun PageBody(act: MainActivity, page: SettingsPage) {
         SettingsPage.REMOTE -> {
             Choice("İmleç", CursorMode.entries, s.cursorMode, { it.label }, "Otomatik: TV'de açık; telefonda yön tuşuna basınca açılır.") { v -> act.setCursorMode(v) }
             Choice("İmleç hızı", listOf(1, 2, 3), s.cursorSpeed, { listOf("Yavaş", "Orta", "Hızlı")[it - 1] }) { v -> set { it.copy(cursorSpeed = v) } }
-            Toggle("Hızlı yükleme", s.fastLoad, "İzleyiciler, sohbet balonları, süs yazı tipleri ve kendiliğinden oynayan sessiz videolar yüklenmez. Sitelerin yazı tipi değişebilir. Bir site bozulursa çubuktaki kalkanla o sitede kapatın.") { v ->
+            Toggle("Hızlı yükleme", s.fastLoad, "İzleyiciler, sohbet balonları ve kendiliğinden oynayan sessiz videolar atlanır. Bir site bozulursa çubuktaki kalkanla o sitede kapatın.") { v ->
                 set { it.copy(fastLoad = v) }
                 act.currentTab?.webView?.reload()
             }

@@ -11,7 +11,7 @@ def shot(n):
     d=subprocess.run(['adb','exec-out','screencap','-p'],capture_output=True,timeout=60).stdout
     open(f'{out}/{n}.png','wb').write(d); print('shot',n)
 def nodes():
-    for _ in range(3):
+    for _ in range(2):
         sh('uiautomator dump /sdcard/u.xml',40); x=sh('cat /sdcard/u.xml')
         r=[]
         for m in re.finditer(r'<node [^>]*>',x):
@@ -52,6 +52,6 @@ def olc(ad,ilk):
         start(wait=9); sh('logcat -c'); start(u,14); r=sh('logcat -d -s BrowseView:I')
         for l in re.findall(r'yukleme: (.*)',r) or ['bitmedi']: log.append(f'{ad:7} {u[8:30]:22} {l}')
         if ilk: shot(ad+"_"+"".join(c for c in u[8:22] if c.isalnum()))
-for i in range(3):
+for i in range(2):
     olc('acik',i==0); ac(f'kapat{i}'); olc('kapali',i==0); ac(f'ac{i}')
 open(f'{out}/hiz.txt','w').write('\n'.join(log)+'\nHATA '+str(fails)); print('\n'.join(log))
