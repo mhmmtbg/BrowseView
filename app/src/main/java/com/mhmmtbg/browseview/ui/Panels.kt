@@ -444,6 +444,13 @@ private fun NetLogScreen(act: MainActivity) {
     var tick by remember { mutableIntStateOf(0) }
     val log = remember(tick) { tab.recentRequests() }
     FullPage("Ağ istekleri", act, actions = { IconBtn(Ico.Refresh, "Yenile", { tick++ }, autoFocus = act.isTv) }) {
+        val sec = { ms: Long -> String.format(Locale("tr"), "%.1f sn", ms / 1000f) }
+        if (tab.finishedMs > 0) {
+            Text(
+                "İlk görünme ${if (tab.visibleMs > 0) sec(tab.visibleMs) else "ölçülemedi"}, tamamlanma ${sec(tab.finishedMs)}. ${tab.requestCount} istek, ${tab.blockedCount} engellendi.",
+                color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
         Text("En yeni üstte. Kırmızı: engellendi. Sarı: video akışı.", color = C.sub, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
         if (log.isEmpty()) EmptyNote(Ico.Globe, "Kayıt yok", "Bir sayfa açın, sonra buraya dönün.")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {

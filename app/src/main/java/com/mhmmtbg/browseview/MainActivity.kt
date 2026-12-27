@@ -71,6 +71,7 @@ import com.mhmmtbg.browseview.ui.VideoChip
 import com.mhmmtbg.browseview.video.MediaCandidate
 import com.mhmmtbg.browseview.video.PageScripts
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 data class BlockedNotice(val url: String, val popup: Boolean, val at: Long)
@@ -224,6 +225,7 @@ class MainActivity : ComponentActivity(), TabHost {
                 barView.visibility = if (v) View.VISIBLE else View.GONE
             }
         }
+        root.postDelayed({ warmUp() }, 900)
         if (!isTv) {
             // Telefonda aşağı kaydırınca çubuk gizlenir, yukarı kaydırınca geri gelir
             lifecycleScope.launch {
@@ -240,6 +242,27 @@ class MainActivity : ComponentActivity(), TabHost {
                 applyTheme()
             }
         }
+    }
+
+    // ---- Tarayıcı motorunu önceden başlat ----
+    private var warm: WebView? = null
+
+    /**
+     * İlk WebView, Chromium'u ve işleyici süreci başlatır; zayıf TV'de saniyeler sürebilir.
+     * Ana ekran çizildikten sonra boş bir sayfayla yapılır, ilk site hazır motorla açılır.
+     */
+    private fun warmUp() {
+        if (warm != null || isFinishing || tabs.tabs.any { it.webView != null }) return
+        runCatching { warm = WebView(this).apply { loadDataWithBaseURL(null, "<html></html>", "text/html", "utf-8", null) } }
+        lifecycleScope.launch {
+            snapshotFlow { currentTab?.finishedMs ?: 0L }.first { it > 0 }
+            dropWarm()
+        }
+    }
+
+    private fun dropWarm() {
+        warm?.destroy()
+        warm = null
     }
 
     /** Koyu/açık tema: TV'de varsayılan koyu, telefonda varsayılan sistemi izler. */
@@ -1136,7 +1159,10 @@ class MainActivity : ComponentActivity(), TabHost {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         // Sistem bellek sıkıntısı bildirdiğinde arka plan sekmelerini hemen uyut
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) tabs.onTrimMemory()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            tabs.onTrimMemory()
+            dropWarm()
+        }
     }
 
     private var cursorLp: WindowManager.LayoutParams? = null
@@ -1210,6 +1236,7 @@ class MainActivity : ComponentActivity(), TabHost {
             cursorLp = null
         }
         hideCustomView()
+        dropWarm()
         tabs.destroyAll()
         super.onDestroy()
     }

@@ -86,6 +86,8 @@ data class PrefsState(
     /** Koyu görünümü olmayan siteleri de koyulaştır. */
     val darkPages: Boolean = false,
     val resumeVideos: Boolean = true,
+    /** Sayfanın çalışması için gerekmeyen istekleri atla (TV ve düşük bellekli cihazlarda varsayılan). */
+    val fastLoad: Boolean = false,
     // VPN
     val vpnSource: VpnSource = VpnSource.WARP,
     val vpnAuto: Boolean = false,
@@ -135,6 +137,7 @@ object Prefs {
         val searchSuggest = booleanPreferencesKey("searchSuggest")
         val darkPages = booleanPreferencesKey("darkPages")
         val resumeVideos = booleanPreferencesKey("resumeVideos")
+        val fastLoad = booleanPreferencesKey("fastLoad")
         val vpnSource = stringPreferencesKey("vpnSource")
         val vpnAuto = booleanPreferencesKey("vpnAuto")
         val vpnFileName = stringPreferencesKey("vpnFileName")
@@ -154,6 +157,12 @@ object Prefs {
                 update { it.copy(enabledLists = it.enabledLists - "easyprivacy", maxLiveTabs = minOf(it.maxLiveTabs, 2)) }
             }
             writer.launch { runCatching { ds.edit { it[K.lowRamTuned] = true } } }
+        }
+        // Hiç seçilmediyse cihaza göre karar ver
+        if (p?.get(K.fastLoad) == null) {
+            val tv = ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+            val on = tv || com.mhmmtbg.browseview.adblock.AdBlocker.isLowMemoryDevice(ctx)
+            update { it.copy(fastLoad = on) }
         }
         if (p?.get(K.themeDefaulted) != true) {
             // Telefonda varsayılan tema sistemi izler; TV'de koyu kalır
@@ -197,6 +206,7 @@ object Prefs {
             searchSuggest = p[K.searchSuggest] ?: d.searchSuggest,
             darkPages = p[K.darkPages] ?: d.darkPages,
             resumeVideos = p[K.resumeVideos] ?: d.resumeVideos,
+            fastLoad = p[K.fastLoad] ?: d.fastLoad,
             vpnSource = enumOr(p[K.vpnSource], d.vpnSource),
             vpnAuto = p[K.vpnAuto] ?: d.vpnAuto,
             vpnFileName = p[K.vpnFileName] ?: d.vpnFileName,
@@ -228,6 +238,7 @@ object Prefs {
         m[K.searchSuggest] = s.searchSuggest
         m[K.darkPages] = s.darkPages
         m[K.resumeVideos] = s.resumeVideos
+        m[K.fastLoad] = s.fastLoad
         m[K.vpnSource] = s.vpnSource.name
         m[K.vpnAuto] = s.vpnAuto
         m[K.vpnFileName] = s.vpnFileName

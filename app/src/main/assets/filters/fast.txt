@@ -1,0 +1,66 @@
+! "Hızlı yükleme": sayfanın çalışması için gerekmeyen, yavaş cihazları yoran üçüncü taraf istekleri.
+! googletagmanager.com/gtm.js bilerek yok: bazı siteler onsuz açılmıyor.
+! --- Ölçüm ve izleme ---
+||googletagmanager.com/gtag/js
+||google-analytics.com^
+||analytics.google.com^$third-party
+||stats.g.doubleclick.net^
+||mc.yandex.ru^
+||mc.yandex.com^
+||clarity.ms^$third-party
+||hotjar.com^
+||hotjar.io^
+||mouseflow.com^$third-party
+||fullstory.com^$third-party
+||crazyegg.com^$third-party
+||luckyorange.com^$third-party
+||smartlook.com^$third-party
+||inspectlet.com^$third-party
+||connect.facebook.net/signals/
+||connect.facebook.net^*/fbevents.js
+||facebook.com/tr/
+||facebook.com/tr?
+||analytics.tiktok.com^$third-party
+||static.ads-twitter.com^
+||analytics.twitter.com^$third-party
+||snap.licdn.com^
+||px.ads.linkedin.com^
+||bat.bing.com^
+||sc-static.net/scevent.min.js
+||scorecardresearch.com^
+||quantserve.com^
+||chartbeat.com^$third-party
+||chartbeat.net^$third-party
+||parsely.com^$third-party
+||nr-data.net^$third-party
+||js-agent.newrelic.com^$third-party
+||mixpanel.com^$third-party
+||amplitude.com^$third-party
+||heapanalytics.com^$third-party
+||gemius.pl^$third-party
+||adjust.com^$third-party
+||appsflyer.com^$third-party
+||branch.io^$third-party
+||criteo.com^$third-party
+||statcounter.com^$third-party
+||histats.com^$third-party
+||liveinternet.ru^$third-party
+||whos.amung.us^
+||cloudflareinsights.com^$third-party
+! --- Bildirim izni ve sohbet balonları ---
+||onesignal.com^$third-party
+||pushwoosh.com^$third-party
+||webpush.com^$third-party
+||pushengage.com^$third-party
+||izooto.com^$third-party
+||embed.tawk.to^
+||widget.intercom.io^
+||client.crisp.chat^
+||code.jivosite.com^
+||static.zdassets.com^$third-party
+||cdn.livechatinc.com^
+||platform-api.sharethis.com^
+||s7.addthis.com^
+! --- Süs yazı tipleri (simge yazı tipleri hariç) ---
+||fonts.googleapis.com/css
+@@||fonts.googleapis.com^*material

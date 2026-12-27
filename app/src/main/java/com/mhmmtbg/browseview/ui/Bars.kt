@@ -269,7 +269,7 @@ private fun LoadingInner(act: MainActivity) {
             Box(Modifier.fillMaxWidth().height(4.dp).background(C.surface)) {
                 Box(Modifier.fillMaxWidth(tab.progress.coerceIn(5, 100) / 100f).fillMaxHeight().background(C.accent))
             }
-            Text(
+            if (!tab.visible) Text(
                 "${hostLabel(tab.url)} açılıyor", color = C.text, fontSize = 15.sp, maxLines = 1,
                 modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(18.dp)).background(C.surface).padding(horizontal = 16.dp, vertical = 8.dp),
             )

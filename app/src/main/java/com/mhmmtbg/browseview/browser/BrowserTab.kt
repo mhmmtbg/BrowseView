@@ -101,6 +101,42 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     var findActive by mutableIntStateOf(0)
     var findTotal by mutableIntStateOf(0)
 
+    // Yükleme ölçümü (Ağ istekleri ekranında gösterilir)
+    private var startedAt = 0L
+    private val requests = java.util.concurrent.atomic.AtomicInteger()
+    val requestCount: Int get() = requests.get()
+    /** İlk içerik ekrana geldi: "açılıyor" yazısı artık gerekmez. */
+    var visible by mutableStateOf(false)
+        private set
+    var visibleMs by mutableStateOf(0L)
+        private set
+    var finishedMs by mutableStateOf(0L)
+        private set
+
+    private fun markStart() {
+        startedAt = android.os.SystemClock.elapsedRealtime()
+        requests.set(0)
+        visible = false
+        visibleMs = 0
+        finishedMs = 0
+    }
+
+    /** Video yoklamaları sayfayla bant genişliği ve işlemci için yarışmasın diye sona bırakılır. */
+    private val lateProbes = ArrayList<() -> Unit>()
+    /** Bazı sayfaların yüklenmesi hiç bitmez; yoklamalar en çok 8 saniye bekler. */
+    private val probeTimeout = Runnable { flushProbes() }
+
+    private fun probe(run: () -> Unit) {
+        val now = synchronized(lateProbes) { if (Prefs.current.fastLoad && !pageLoaded) { lateProbes.add(run); false } else true }
+        if (now) run()
+    }
+
+    private fun flushProbes() {
+        val list = synchronized(lateProbes) { ArrayList(lateProbes).also { lateProbes.clear() } }
+        // Video zaten bulunduysa yoklamaya gerek yok
+        if (media.none { it.kind != com.mhmmtbg.browseview.video.MediaKind.PROGRESSIVE }) list.take(10).forEach { it() }
+    }
+
     var lastActive = System.currentTimeMillis()
     var autoOpenedForPage = false
     var webView: WebView? = null
@@ -209,6 +245,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
         // Sayfa yanıt vermeden önce de yükleme göstergesi hemen görünsün
         loading = true
         progress = 5
+        markStart()
         ensureWebView().loadUrl(u)
     }
 
@@ -230,6 +267,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
 
     /** Bellek sızıntısı olmaması için WebView'ı tam sırasıyla söker. */
     private fun destroyWebView() {
+        main.removeCallbacks(probeTimeout)
         val wv = webView ?: return
         webView = null
         try {
@@ -363,6 +401,10 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             }
         }
 
+        if (Prefs.current.fastLoad && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PageScripts.CALM_VIDEOS, setOf("*")) }
+        }
+
         wv.setOnScrollChangeListener { _, _, y, _, oldY -> host.onPageScrolled(this, y - oldY, y) }
         wv.setFindListener { active, total, _ ->
             findActive = if (total > 0) active + 1 else 0
@@ -453,6 +495,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             val u = request.url.toString()
             if (!u.startsWith("http")) return null
             val ph = pageHost
+            requests.incrementAndGet()
             if (!request.isForMainFrame && AdBlocker.shouldBlock(u, ph)) {
                 main.post { blockedCount++ }
                 log(NetEntry(u, NetEntry.BLOCKED))
@@ -480,11 +523,13 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
                             val headers = HashMap(h)
                             CookieManager.getInstance().getCookie(u)?.let { headers["Cookie"] = it }
                             headers["User-Agent"] = currentUa
-                            PlaylistProbe.check(u, headers) { k ->
-                                if (gen != pageGen) return@check
-                                log(NetEntry(u, NetEntry.MEDIA))
-                                val c = MediaCandidate(u, k, pageUrl, pageTitle, ref, org, 0.0, true)
-                                main.post { addMedia(c) }
+                            probe {
+                                PlaylistProbe.check(u, headers) { k ->
+                                    if (gen != pageGen) return@check
+                                    log(NetEntry(u, NetEntry.MEDIA))
+                                    val c = MediaCandidate(u, k, pageUrl, pageTitle, ref, org, 0.0, true)
+                                    main.post { addMedia(c) }
+                                }
                             }
                         }
                     }
@@ -541,6 +586,11 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
 
         override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) {
             val newHost = FilterEngine.hostOf(u)
+            // Bağlantıya tıklayınca load() çağrılmaz; ölçüm burada başlar
+            if (!loading || startedAt == 0L) markStart()
+            synchronized(lateProbes) { lateProbes.clear() }
+            main.removeCallbacks(probeTimeout)
+            main.postDelayed(probeTimeout, 8_000)
             if (u != pageUrl) {
                 media.clear()
                 blockedCount = 0
@@ -562,9 +612,20 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             updateNav(view)
         }
 
+        override fun onPageCommitVisible(view: WebView, u: String) {
+            visible = true
+            if (visibleMs == 0L && startedAt > 0) visibleMs = android.os.SystemClock.elapsedRealtime() - startedAt
+        }
+
         override fun onPageFinished(view: WebView, u: String) {
+            if (loading && startedAt > 0) {
+                finishedMs = android.os.SystemClock.elapsedRealtime() - startedAt
+                android.util.Log.i("BrowseView", "yukleme: gorunme $visibleMs ms, bitis $finishedMs ms, $requestCount istek, $blockedCount engel")
+            }
             loading = false
             if (!u.startsWith("about:")) pageLoaded = true
+            main.removeCallbacks(probeTimeout)
+            flushProbes()
             url = u
             pageUrl = u
             // Hata sayfasının "Webpage not available" başlığı sekmeye ve geçmişe yazılmasın
