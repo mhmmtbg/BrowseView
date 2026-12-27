@@ -33,8 +33,6 @@ object AdBlocker {
     )
 
     @Volatile private var engine = FilterEngine()
-    /** "Hızlı yükleme" kuralları: birkaç düzine satır, her zaman hazır. */
-    @Volatile private var fast = FilterEngine()
     private lateinit var appCtx: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val updateLock = Mutex()
@@ -50,9 +48,6 @@ object AdBlocker {
         scope.launch {
             val e = FilterEngine()
             loadBuiltin(e)
-            val f = FilterEngine()
-            runCatching { appCtx.assets.open("filters/fast.txt").bufferedReader().useLines { l -> l.forEach { f.addRule(it) } } }
-            fast = f
             if (_ruleCount.value == 0) {
                 engine = e
                 _ruleCount.value = e.ruleCount
@@ -131,7 +126,7 @@ object AdBlocker {
     fun shouldBlock(url: String, pageHost: String?): Boolean {
         if (!isActiveFor(pageHost)) return false
         return try {
-            engine.shouldBlock(url, pageHost) || (Prefs.current.fastLoad && fast.shouldBlock(url, pageHost))
+            engine.shouldBlock(url, pageHost)
         } catch (e: Exception) {
             false
         }

@@ -210,29 +210,12 @@ object PageScripts {
 })();
 """.trimIndent()
 
-    /**
-     * "Hızlı yükleme": kullanıcı sayfaya dokunmadan kendiliğinden başlayan sessiz videoları durdurur.
-     * Sesli oynatmaya ve kullanıcının başlattığı videoya karışmaz.
-     */
-    const val CALM_VIDEOS = """
-(function(){
-  if (window.__bvCalm) return; window.__bvCalm = true;
-  var ua = navigator.userActivation; if (!ua) return;
-  document.addEventListener('play', function(e){
-    var v = e.target; if (!v || v.tagName !== 'VIDEO' || !v.muted || window.__bvAllow || ua.hasBeenActive) return;
-    v.__bvStop = (v.__bvStop || 0) + 1; if (v.__bvStop > 3) return;
-    v.autoplay = false; v.pause();
-  }, true);
-})();
-"""
-
     /** Sayfadaki ilk videoyu oynat/duraklat. */
     const val TOGGLE_PLAY = """
 (function(){
   var vs = document.querySelectorAll('video'); var v = null;
   for (var i = 0; i < vs.length; i++) { if (vs[i].offsetWidth > 0 || !vs[i].paused) { v = vs[i]; break; } }
   if (!v) return 'none';
-  window.__bvAllow = true;
   if (v.paused) { v.play(); return 'play'; } else { v.pause(); return 'pause'; }
 })();
 """

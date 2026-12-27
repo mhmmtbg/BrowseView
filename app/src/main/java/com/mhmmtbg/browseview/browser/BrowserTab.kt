@@ -128,7 +128,7 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
     private val probeTimeout = Runnable { flushProbes() }
 
     private fun probe(run: () -> Unit) {
-        val now = synchronized(lateProbes) { if (Prefs.current.fastLoad && !pageLoaded) { lateProbes.add(run); false } else true }
+        val now = synchronized(lateProbes) { if (host.isTv && !pageLoaded) { lateProbes.add(run); false } else true }
         if (now) run()
     }
 
@@ -405,10 +405,6 @@ class BrowserTab(val id: Long, val incognito: Boolean, private val host: TabHost
             } catch (_: Throwable) {
                 docStartScript = false
             }
-        }
-
-        if (Prefs.current.fastLoad && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PageScripts.CALM_VIDEOS, setOf("*")) }
         }
 
         wv.setOnScrollChangeListener { _, _, y, _, oldY -> host.onPageScrolled(this, y - oldY, y) }

@@ -1,4 +1,4 @@
-"""TV emülatöründe gerçek sitelerin yüklenme süresini "Hızlı yükleme" açık ve kapalıyken ölçer. Kullanım: speed.py tv çıktı_klasörü"""
+"""TV emülatöründe gerçek sitelerin yüklenme süresini ölçer. Kullanım: speed.py tv çıktı_klasörü"""
 import subprocess,sys,time,re,os,html
 mode,out=sys.argv[1],sys.argv[2]; os.makedirs(out,exist_ok=True)
 PKG='com.mhmmtbg.browseview'; U='http://10.0.2.2:8000/'; fails=[]
@@ -42,9 +42,6 @@ def alive():
 SITES=['https://www.ntv.com.tr/','https://www.hurriyet.com.tr/','https://www.sozcu.com.tr/','https://onedio.com/','https://www.imdb.com/title/tt0111161/','https://www.milliyet.com.tr/']
 log=[]; subprocess.run(['adb','root'],capture_output=True); time.sleep(4)
 start(wait=60); shot('00')  # filtre listeleri insin
-def ac(on):
-    sh(f'am force-stop {PKG}'); start(wait=5); tap('Menü'); tap('Ayarlar',2); tap('Kumanda ve bellek',1.5)
-    tap('Hızlı yükleme',1.5); shot('ayar_'+on); key('BACK','BACK')
 def olc(ad,ilk):
     for u in SITES:
         # Her ölçüm temiz önbellekle ve ana ekrandan başlar
@@ -52,6 +49,5 @@ def olc(ad,ilk):
         start(wait=9); sh('logcat -c'); start(u,14); r=sh('logcat -d -s BrowseView:I')
         for l in re.findall(r'yukleme: (.*)',r) or ['bitmedi']: log.append(f'{ad:7} {u[8:30]:22} {l}')
         if ilk: shot(ad+"_"+"".join(c for c in u[8:22] if c.isalnum()))
-for i in range(2):
-    olc('acik',i==0); ac(f'kapat{i}'); olc('kapali',i==0); ac(f'ac{i}')
+for i in range(3): olc(f'tur{i+1}',i==0)
 open(f'{out}/hiz.txt','w').write('\n'.join(log)+'\nHATA '+str(fails)); print('\n'.join(log))
