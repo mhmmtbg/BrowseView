@@ -51,7 +51,7 @@ def olc(ad,ilk):
         sh(f'am force-stop {PKG}'); sh(f'rm -rf /data/data/{PKG}/cache/WebView "/data/data/{PKG}/app_webview/Default/Service Worker"')
         start(wait=9); sh('logcat -c'); start(u,14); r=sh('logcat -d -s BrowseView:I')
         for l in re.findall(r'yukleme: (.*)',r) or ['bitmedi']: log.append(f'{ad:7} {u[8:30]:22} {l}')
-        if ilk: shot(ad+'_'+re.sub(r'\\W+','',u[8:22]))
+        if ilk: shot(ad+"_"+"".join(c for c in u[8:22] if c.isalnum()))
 for i in range(3):
     olc('acik',i==0); ac(f'kapat{i}'); olc('kapali',i==0); ac(f'ac{i}')
 open(f'{out}/hiz.txt','w').write('\n'.join(log)+'\nHATA '+str(fails)); print('\n'.join(log))
