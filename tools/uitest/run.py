@@ -125,7 +125,12 @@ for i in range(20):
     time.sleep(2)
 shot('23_vpn_bagli'); log.append('odak '+str([(t or c) for t,c,_,x in nodes() if x=='true'])); expect('Bağlı: Cloudflare WARP','WARP bağlanmadı'); key('BACK')
 def trace(n,want):
-    start('https://1.1.1.1/cdn-cgi/trace?'+n,8); shot(n); tx=' '.join(t+' '+c for t,c,_,_ in nodes())
+    start('https://1.1.1.1/cdn-cgi/trace?'+n,5); t0=time.time()
+    while True:
+        tx=' '.join(t+' '+c for t,c,_,_ in nodes())
+        if 'warp=' in tx or time.time()-t0>45: break
+        time.sleep(1.5)
+    shot(n); log.append(f'{n} {time.time()-t0+5:.0f} sn')
     m=re.findall(r'(?:warp|loc|colo)=\w+',tx); print('TRACE',n,m); log.append(n+' '+' '.join(m))
     if want not in tx: fails.append(f'{n}: {want} beklenirdi, {m}')
 trace('24_iz_acik','warp=on'); log.append(sh('dumpsys connectivity | grep -i "VPN" | head -5'))
