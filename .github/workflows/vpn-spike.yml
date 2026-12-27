@@ -6,7 +6,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          mkdir s && cd s
+          set +e; mkdir s && cd s
           sudo apt-get install -y -q wireguard-tools >/dev/null 2>&1
           PRIV=$(wg genkey); PUB=$(echo $PRIV | wg pubkey)
           for v in v0a2158 v0a5641; do
